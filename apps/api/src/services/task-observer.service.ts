@@ -5,6 +5,8 @@ import * as downloadService from './download.service.js';
 import * as aiService from './ai.service.js';
 import { pluginHost } from '../config/plugin-host.js';
 import { autoHealing } from './auto-healing.service.js';
+import { workerManager } from './worker-manager.service.js';
+import axios from 'axios';
 
 export interface SystemLogEntry {
   taskId?: string | number;
@@ -79,6 +81,16 @@ export class TaskObserverService {
     if (!download) return;
 
     const userId = download.userId;
+
+    // 跨节点迁移结果：目标文件已落定后才切换 workerId，最后清理源节点副本
+    if (update.status === 'migrated') {
+      await this.handleMigrationComplete(update, download);
+      return;
+    }
+    if (update.status === 'migration_error') {
+      await this.handleMigrationFailed(update, download);
+      return;
+    }
 
     // 1. 插件生命周期自动化触发
     if (update.status === 'completed') {
@@ -165,6 +177,80 @@ export class TaskObserverService {
         update.peers
       );
     }
+  }
+
+  /**
+   * 目标节点确认文件已落定：切换任务归属，再清理源节点副本。
+   * 顺序不能反——先切库由源节点失效造成的读取失败是短暂的；
+   * 先删源再切库则可能出现「库还指向源节点、源文件已没了」的空窗。
+   */
+  private async handleMigrationComplete(
+    update: TaskUpdatePayload,
+    download: { id: number; filename: string; metadata: unknown }
+  ) {
+    const metadata = (download.metadata as Record<string, unknown> | null) ?? {};
+    const targetId = typeof metadata.migratingTo === 'string' ? metadata.migratingTo : null;
+    if (!targetId || targetId !== update.workerId) {
+      console.warn(`[TaskObserver] 忽略过期迁移结果: task=${update.taskId}, worker=${update.workerId}`);
+      return;
+    }
+
+    const sourceId = typeof metadata.migratingFrom === 'string' ? metadata.migratingFrom : null;
+    await downloadService.updateDownloadMetadataInternal(update.taskId, {
+      workerId: update.workerId,
+      migratedAt: new Date().toISOString(),
+      migratingTo: null,
+      migratingFrom: null,
+      ...(update.fullPath ? { fullPath: update.fullPath } : {})
+    });
+
+    if (!sourceId || sourceId === update.workerId) return;
+    if (update.migrationReused) {
+      // 无法证明目标节点写入了独立副本（可能是共享卷或目标已有同名文件），保留源文件
+      console.warn(`[TaskObserver] 迁移 ${update.taskId} 复用已有文件，跳过源副本清理`);
+      return;
+    }
+    const source = workerManager.getWorker(sourceId);
+    if (!source) {
+      console.warn(`[TaskObserver] 源节点 ${sourceId} 不在线，保留迁移后的副本`);
+      return;
+    }
+
+    try {
+      const response = await axios.post(
+        `http://${source.ip}:${source.port}/internal/purge-file`,
+        { filename: download.filename },
+        {
+          headers: { 'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret' },
+          timeout: 60000,
+          validateStatus: () => true,
+        }
+      );
+      const result = response.data as { success?: boolean; error?: string };
+      if (response.status !== 200 || result.success !== true) {
+        console.warn(
+          `[TaskObserver] 源节点 ${sourceId} 副本清理失败，保留副本:`,
+          result.error || response.status
+        );
+      }
+    } catch (err) {
+      console.warn(`[TaskObserver] 源节点 ${sourceId} 副本清理请求失败，保留副本:`, err);
+    }
+  }
+
+  /** 迁移失败：清除迁移标记，任务仍由源节点提供，不影响下载状态 */
+  private async handleMigrationFailed(
+    update: TaskUpdatePayload,
+    download: { id: number; metadata: unknown }
+  ) {
+    const metadata = (download.metadata as Record<string, unknown> | null) ?? {};
+    if (metadata.migratingTo !== update.workerId) return;
+
+    await downloadService.updateDownloadMetadataInternal(update.taskId, {
+      migratingTo: null,
+      migratingFrom: null,
+      migrationError: update.error || 'Unknown error'
+    });
   }
 }
 

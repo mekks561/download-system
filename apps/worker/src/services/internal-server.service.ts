@@ -1,10 +1,27 @@
 import http from 'node:http';
-import { createReadStream, existsSync, statSync, mkdirSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { createReadStream, existsSync, statSync, mkdirSync, rmSync, unlinkSync } from 'node:fs';
+import { basename, join, resolve, sep } from 'node:path';
 import { parse } from 'node:url';
 import ffmpeg from 'fluent-ffmpeg';
 import AdmZip from 'adm-zip';
 import { WorkerPluginHost } from '../plugins/WorkerPluginHost.js';
+import { archiveFile, restoreArchivedFile, purgeArchivedFile } from './file-archive.js';
+
+function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw.length > 0 ? (JSON.parse(raw) as Record<string, unknown>) : {});
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+    req.on('error', reject);
+  });
+}
 
 export class InternalServerService {
   private server: http.Server | null = null;
@@ -130,6 +147,69 @@ export class InternalServerService {
             res.end(JSON.stringify({ error: err.message }));
           }
         });
+      } else if (pathname === '/internal/purge-file' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          const filename = typeof body.filename === 'string' ? body.filename : '';
+          if (!filename || basename(filename) !== filename || filename === '.' || filename === '..') {
+            throw new Error(`非法文件名: ${filename}`);
+          }
+          const filePath = resolve(this.downloadRoot, filename);
+          const rootPrefix = this.downloadRoot.endsWith(sep) ? this.downloadRoot : `${this.downloadRoot}${sep}`;
+          if (!filePath.startsWith(rootPrefix)) throw new Error(`路径越界: ${filename}`);
+
+          if (!existsSync(filePath)) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: true, existed: false }));
+            return;
+          }
+          if (!statSync(filePath).isFile()) throw new Error('拒绝删除非普通文件');
+          unlinkSync(filePath);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, existed: true }));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: message }));
+        }
+      } else if (pathname === '/internal/archive' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          const filename = typeof body.filename === 'string' ? body.filename : '';
+          const action = typeof body.action === 'string' ? body.action : '';
+          const result = archiveFile(this.downloadRoot, filename, action);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true, location: result.location }));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: message }));
+        }
+      } else if (pathname === '/internal/restore' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          const filename = typeof body.filename === 'string' ? body.filename : '';
+          const location = typeof body.location === 'string' ? body.location : undefined;
+          restoreArchivedFile(this.downloadRoot, filename, location);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true }));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: message }));
+        }
+      } else if (pathname === '/internal/archive/purge' && req.method === 'POST') {
+        try {
+          const body = await readJsonBody(req);
+          const location = typeof body.location === 'string' ? body.location : '';
+          purgeArchivedFile(this.downloadRoot, location);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: true }));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: message }));
+        }
       } else {
         res.writeHead(404);
         res.end();

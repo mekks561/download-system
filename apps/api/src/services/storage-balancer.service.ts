@@ -7,6 +7,8 @@ import { prisma } from '../config/prisma.js';
 /**
  * 跨节点存储均衡引擎 (Industrialization 2.0)
  * 负责在节点间自动平衡存储水位，防止单点溢出
+ *
+ * 说明：水位容量仍沿用历史上的模拟总空间算法，本次只把迁移下发与执行链路做真实。
  */
 export class StorageBalancerService {
   private static instance: StorageBalancerService;
@@ -14,7 +16,7 @@ export class StorageBalancerService {
 
   private constructor() {}
 
-  static getInstance() {
+  static getInstance(): StorageBalancerService {
     if (!this.instance) {
       this.instance = new StorageBalancerService();
     }
@@ -59,6 +61,9 @@ export class StorageBalancerService {
 
   /** 将大文件从源节点迁移到目标节点 */
   private async migrateHotFiles(sourceId: string, targetId: string): Promise<number> {
+    const source = workerManager.getWorker(sourceId);
+    if (!source) return 0;
+
     // 查找源节点上最大的 3 个已完成任务
     // MariaDB 不支持 Prisma 的 Json path 数组过滤：多拉一些候选再在内存过滤
     const candidates = await prisma.download.findMany({
@@ -67,31 +72,48 @@ export class StorageBalancerService {
       take: 100
     });
     const tasks = candidates
-      .filter(
-        t => (t.metadata as Record<string, unknown> | null)?.workerId === sourceId
-      )
+      .filter(t => {
+        const metadata = (t.metadata as Record<string, unknown> | null) ?? {};
+        return metadata.workerId === sourceId
+          && metadata.status !== 'archived'
+          && typeof metadata.migratingTo !== 'string';
+      })
       .slice(0, 3);
 
     let count = 0;
     for (const task of tasks) {
       console.log(`[StorageBalancer] 正在执行跨节点迁移: ${task.filename} (${sourceId} -> ${targetId})`);
-      
-      // 触发跨节点迁移指令
+
+      // 先登记迁移中状态，避免下一轮均衡重复下发同一个文件
       try {
+        await downloadService.updateDownloadMetadataInternal(task.id, {
+          migratingTo: targetId,
+          migratingFrom: sourceId,
+          migrationStartedAt: new Date().toISOString()
+        });
+      } catch (err) {
+        console.warn(`[StorageBalancer] 无法登记迁移状态，跳过 ${task.filename}:`, err);
+        continue;
+      }
+
+      try {
+        // 触发跨节点迁移指令：源地址使用 worker 已有的内部流接口
         await redis.publish(`${REDIS_CHANNELS.TASKS_DISPATCH}:${targetId}`, JSON.stringify({
           type: 'MIGRATE_IN',
           taskId: task.id,
+          filename: task.filename,
           sourceWorkerId: sourceId,
-          sourceUrl: `http://${workerManager.getWorker(sourceId)?.ip}:${workerManager.getWorker(sourceId)?.port}/internal/download/${task.id}`
+          sourceUrl: `http://${source.ip}:${source.port}/internal/stream/${encodeURIComponent(task.filename)}`
         }));
       } catch (err) {
         console.warn('[StorageBalancer] 无法发送迁移指令到 Redis:', err);
+        await downloadService.updateDownloadMetadataInternal(task.id, {
+          migratingTo: null,
+          migratingFrom: null
+        }).catch(() => undefined);
+        continue;
       }
 
-      // 更新任务元数据中的期望位置
-      const metadata = (task.metadata as Record<string, unknown> | null) ?? {};
-      metadata.migratingTo = targetId;
-      await downloadService.updateDownloadMetadataInternal(task.id, metadata);
       count++;
     }
     return count;

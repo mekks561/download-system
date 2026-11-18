@@ -55,5 +55,7 @@ export interface TaskUpdatePayload {
   peers?: number;
   error?: string;
   fullPath?: string; // Industrialization 2.0: Native Desktop path support
+  /** 迁移完成时目标节点已有同尺寸文件（未真正写入新副本），此时不得清理源文件 */
+  migrationReused?: boolean;
   timestamp: string;
 }
