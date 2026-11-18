@@ -47,12 +47,24 @@ export class DownloadManager {
       throw new AppError('BT_DISABLED', 400, BT_DISABLED_MESSAGE);
     }
     
-    // 如果任务已经绑定了 Worker，且该 Worker 在线，则发送 resume 指令
+    // 如果任务已经绑定了 Worker，且该 Worker 在线，则发送 resume 指令。
+    // resume 必须带上完整分发参数：Worker 暂停后已释放引擎，只有 taskId 无法重建下载。
     const metadata = (download.metadata ?? {}) as TaskMetadata;
     if (metadata.workerId) {
       const worker = workerManager.getWorker(metadata.workerId);
       if (worker) {
-        const payload: TaskControlPayload = { taskId: id, action: 'resume' };
+        const payload: TaskControlPayload = {
+          taskId: id,
+          action: 'resume',
+          dispatch: {
+            taskId: id,
+            userId,
+            url: download.url,
+            protocol: 'http',
+            filename: download.filename || undefined,
+            metadata: download.metadata,
+          },
+        };
         await redis.publish(`${REDIS_CHANNELS.TASKS_CONTROL}:${worker.workerId}`, JSON.stringify(payload));
         return;
       }

@@ -33,7 +33,7 @@ async function bootstrap() {
   
   // Initialize plugin host first
   const pluginHost = new WorkerPluginHost({
-    pluginsDir: join(process.cwd(), 'plugins')
+    pluginsDir: process.env.PLUGINS_DIR?.trim() || join(process.cwd(), 'plugins')
   });
 
   // Initialize services

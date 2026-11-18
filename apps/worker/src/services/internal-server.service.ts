@@ -21,7 +21,7 @@ export class InternalServerService {
     this.downloadRoot = resolve(configured && configured.length > 0 ? configured : join(process.cwd(), 'downloads'));
 
     this.pluginHost = pluginHost || new WorkerPluginHost({
-      pluginsDir: join(process.cwd(), 'plugins')
+      pluginsDir: process.env.PLUGINS_DIR?.trim() || join(process.cwd(), 'plugins')
     });
   }
 
@@ -81,7 +81,7 @@ export class InternalServerService {
           req.on('end', async () => {
             try {
               const buffer = Buffer.concat(chunks);
-              const pluginDir = join(process.cwd(), 'plugins', pluginId);
+              const pluginDir = join(this.pluginHost.pluginsDir, pluginId);
               
               // 确保目录存在且为空
               mkdirSync(pluginDir, { recursive: true });
@@ -101,7 +101,7 @@ export class InternalServerService {
           });
         } else if (req.method === 'DELETE') {
           try {
-            const pluginDir = join(process.cwd(), 'plugins', pluginId);
+            const pluginDir = join(this.pluginHost.pluginsDir, pluginId);
             await this.pluginHost.unloadPlugin(pluginId);
             if (existsSync(pluginDir)) {
               rmSync(pluginDir, { recursive: true, force: true });

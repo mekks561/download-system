@@ -15,7 +15,8 @@ interface LoadedPlugin {
 
 export class WorkerPluginHost {
   private readonly loaded = new Map<string, LoadedPlugin>();
-  private readonly pluginsDir: string;
+  /** 插件根目录（内部同步/卸载接口复用同一路径，避免与 PLUGINS_DIR 漂移） */
+  readonly pluginsDir: string;
 
   constructor(options: WorkerPluginHostOptions) {
     this.pluginsDir = path.resolve(options.pluginsDir);

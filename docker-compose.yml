@@ -91,7 +91,9 @@ services:
     volumes:
       - ./data/plugins:/app/data/plugins
       - ./data/uploads:/app/data/uploads
-      # 下载目录（可浏览、可写）。首次部署后会在宿主上出现 ./data/downloads
+      # 下载目录（可浏览、可写）。与 worker 共用同一个宿主目录，
+      # 这样 /api/fs 目录浏览与「下载文件」能直接看到 worker 落盘的文件。
+      # 首次部署后会在宿主上出现 ./data/downloads
       - ./data/downloads:/app/data/downloads
     networks:
       - dm-net
@@ -114,14 +116,25 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       INTERNAL_SECRET: ${INTERNAL_SECRET}
       MASTER_URL: http://api:5001
-      DOWNLOAD_ROOT: /app/data/downloads
+      # 与 apps/worker/src/services/{task,internal-server}.service.ts 读取的变量名保持一致
+      DM_DOWNLOAD_ROOT: /app/data/downloads
+      # 与 apps/api 的 plugins/paths.ts 保持同一套命名；worker 侧由 WorkerPluginHost 消费
       PLUGINS_DIR: /app/data/plugins
       WORKER_ID: worker-docker-01
       REGION: CN-North
     ports:
       - '${WORKER_PORT}:5002'
     volumes:
-      - ./data/worker_downloads:/app/data/downloads
+      # 与 api 共用同一宿主目录（容器内同样是 /app/data/downloads）：
+      # worker 落盘的文件可直接被 api 的 /api/fs 浏览、下载与归档逻辑读取。
+      # 升级提示：若旧部署的 ./data/worker_downloads 里已有文件，停栈后把它整体
+      # 移入 ./data/downloads 再启动（库里只存文件名，移目录即可保持关联）。
+      - ./data/downloads:/app/data/downloads
+      # 插件目录**有意不与 api 共用**：api 的 PluginHost 以 installed.json 为准，
+      # 只把「已启用且已激活」的插件通过 /internal/sync-plugin 推送过来；
+      # 而 WorkerPluginHost.init() 会扫描目录内所有子目录并全部加载。
+      # 若共用，禁用插件会被 worker 重新拉起，且 worker 的卸载 DELETE 会删掉
+      # api 侧仍需用于重新启用的插件文件。
       - ./data/worker_plugins:/app/data/plugins
     networks:
       - dm-net

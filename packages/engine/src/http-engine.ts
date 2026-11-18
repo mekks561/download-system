@@ -8,6 +8,22 @@ import { BaseEngine } from './base-engine.js';
 
 const USER_AGENT = 'download-manager/1.0 (+distributed-engine)';
 
+function sanitizeFilename(raw: string): string {
+  const base = basename(raw).replace(/\p{Cc}/gu, '').trim();
+  return (base.length > 0 ? base : 'download').slice(0, 200);
+}
+
+/** 临时文件路径（与 HttpEngine 内部落盘规则一致，供 Worker 计算续传起点） */
+export function partPathFor(downloadRoot: string, filename: string): string {
+  return join(downloadRoot, `.${sanitizeFilename(filename)}.part`);
+}
+
+/** 已下载的临时文件大小；无临时文件时返回 0，可直接作为续传起点 */
+export function partSizeFor(downloadRoot: string, filename: string): number {
+  const partPath = partPathFor(downloadRoot, filename);
+  return existsSync(partPath) ? statSync(partPath).size : 0;
+}
+
 export interface HttpEngineOptions {
   id: number;
   url: string;
@@ -36,7 +52,7 @@ export class HttpEngine extends BaseEngine {
     this.lastUpdateBytes = this.downloadedBytes;
     this.lastUpdateAt = Date.now();
 
-    const partPath = this.getPartPath(options.filename);
+    const partPath = partPathFor(this.downloadRoot, options.filename);
     mkdirSync(this.downloadRoot, { recursive: true });
 
     const headers: Record<string, string> = { 'user-agent': USER_AGENT };
@@ -70,7 +86,11 @@ export class HttpEngine extends BaseEngine {
       let source = Readable.fromWeb(response.body as unknown as WebReadableStream<Uint8Array>);
 
       if (options.speedLimit && options.speedLimit > 0) {
-        source = source.pipe(new Throttle(options.speedLimit)) as unknown as Readable;
+        const throttled = new Throttle(options.speedLimit);
+        // pipe 不转发错误：暂停/取消 abort 时内层流会抛 AbortError，
+        // 若不手动转给下游，该 error 无人监听会直接终止进程（绕过 pipeline 的 catch）。
+        source.on('error', (err) => throttled.destroy(err as Error));
+        source = source.pipe(throttled) as unknown as Readable;
       }
 
       source.on('data', (chunk: Buffer) => {
@@ -82,7 +102,7 @@ export class HttpEngine extends BaseEngine {
 
       if (this.intent !== 'run') return;
 
-      const finalName = this.sanitizeFilename(basename(partPath).replace(/^\./, '').replace(/\.part$/, ''));
+      const finalName = sanitizeFilename(basename(partPath).replace(/^\./, '').replace(/\.part$/, ''));
       const finalPath = this.uniqueFinalPath(finalName);
       renameSync(partPath, finalPath);
       const size = statSync(finalPath).size;
@@ -130,15 +150,6 @@ export class HttpEngine extends BaseEngine {
       speed,
       status: 'downloading'
     });
-  }
-
-  private sanitizeFilename(raw: string): string {
-    const base = basename(raw).replace(/\p{Cc}/gu, '').trim();
-    return (base.length > 0 ? base : 'download').slice(0, 200);
-  }
-
-  private getPartPath(filename: string): string {
-    return join(this.downloadRoot, `.${this.sanitizeFilename(filename)}.part`);
   }
 
   private uniqueFinalPath(filename: string): string {

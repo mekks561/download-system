@@ -36,6 +36,12 @@ export type TaskControlAction = 'pause' | 'resume' | 'cancel' | 'delete';
 export interface TaskControlPayload {
   taskId: number;
   action: TaskControlAction;
+  /**
+   * resume 时必带的分发参数。
+   * Worker 侧暂停后运行时引擎已释放，仅凭 taskId 无法重建下载（缺 url / filename），
+   * 由 Master 从数据库记录里补齐。
+   */
+  dispatch?: TaskDispatchPayload;
 }
 
 export interface TaskUpdatePayload {
