@@ -121,7 +121,11 @@ export class TaskObserverService {
       }
       
       await Promise.all([
-        downloadService.updateDownloadStatusInternal(update.taskId, 'completed'),
+        downloadService.completeDownloadInternal(update.taskId, {
+          downloadedBytes: update.downloadedBytes,
+          totalBytes: update.totalBytes,
+          progress: update.progress,
+        }),
         Object.keys(metadataUpdate).length > 0 
           ? downloadService.updateDownloadMetadataInternal(update.taskId, metadataUpdate)
           : Promise.resolve()

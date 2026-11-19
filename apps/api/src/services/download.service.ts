@@ -88,6 +88,43 @@ export async function updateDownloadStatusInternal(
   return serializeDownload(row);
 }
 
+/**
+ * 完成落库：worker 上报的完成负载里带字节数，必须与 status 一起写入，
+ * 否则 progress / total_bytes / completed_at 会一直是默认值。
+ * 解析失败的字节数不写入（保留原值），避免把未知大小误记成 0。
+ */
+export async function completeDownloadInternal(
+  id: number,
+  data: { downloadedBytes?: string; totalBytes?: string; progress?: number },
+) {
+  const parseBytes = (value: string | undefined): bigint | undefined => {
+    if (value === undefined || value.trim() === '') return undefined;
+    try {
+      const parsed = BigInt(value);
+      return parsed >= 0n ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const progress =
+    typeof data.progress === 'number' && Number.isFinite(data.progress)
+      ? Math.min(100, Math.max(0, data.progress))
+      : 100;
+
+  const row = await prisma.download.update({
+    where: { id },
+    data: {
+      status: 'completed',
+      progress,
+      downloadedBytes: parseBytes(data.downloadedBytes),
+      totalBytes: parseBytes(data.totalBytes),
+      completedAt: new Date(),
+    },
+  });
+  return serializeDownload(row);
+}
+
 export async function updateDownloadMetadataInternal(
   id: number,
   metadata: Record<string, unknown>,
