@@ -3,10 +3,11 @@
 # 目录：/srv/dev-disk-by-uuid-8d43c6ec-3d38-4665-b552-dd1287a5501c/l4d2/docker/download-manager
 # 惯例对齐该 NAS 上既有服务（finance-os / nextcloud / uptime-kuma 等）：compose 文件 + 本地镜像 + 数据目录同级。
 #
-# ★ 构建顺序★  api / web / admin 三个镜像都基于 dm-deps:latest，
-#   首次部署必须先手动构建基础镜像：
-#       docker build -f Dockerfile.deps -t dm-deps:latest .
-#   之后 `docker compose build` 即可（deps 层有缓存，改源码不会重装依赖）。
+# ★ 构建顺序★  api / web / admin / worker 都基于 dm-deps:latest，而 dm-deps 又基于 dm-sys:latest。
+#   首次部署必须先手动构建两级基础镜像（顺序不能反）：
+#       docker build -f Dockerfile.sys  -t dm-sys:latest  .   # apk 系统依赖 + pnpm 工具链，与源码无关
+#       docker build -f Dockerfile.deps -t dm-deps:latest .   # node_modules + prisma generate
+#   之后 `docker compose build` 即可。改业务代码只会重建 deps 的 COPY 之后的层，不再触发 apk 重装。
 
 services:
   db:

@@ -1,0 +1,29 @@
+# 系统级基础镜像 —— 只放「与源码无关」的东西：apk 系统依赖 + pnpm 工具链。
+#
+# 为什么要单独一层：
+#   原先 ffmpeg / python3 / make / g++ 是装在 worker 阶段（FROM dm-deps）里的。
+#   dm-deps 每次重建都会换 image id，导致 worker 的 apk 层缓存全部失效，
+#   131 个包重装一次约 40 分钟 —— 改一行业务代码也要等这么久。
+#   现在把 apk 与 pnpm 固化到 dm-sys:latest，dm-deps 与 worker 都从它继承：
+#   只要 base 镜像 / apk 清单 / pnpm 版本不变，改代码不会触发任何 apk 重装。
+#
+# 构建顺序（重要）：Dockerfile.sys → Dockerfile.deps → docker compose build
+#   docker build -f Dockerfile.sys -t dm-sys:latest .
+#
+# 三个坑（原 Dockerfile.deps 注释沿用，均实测确认）：
+#   1. node:alpine 现为 v26.10.0，**已移除 Corepack**（`corepack: not found`），
+#      只能用 npm 装 pnpm，且须与 packageManager 字段同版本（10.34.6）。
+#   2. 容器 bridge 的 EnableIPv6=false，但 DNS 可能先返回 AAAA → Node 连 IPv6 会静默挂起。
+#      NODE_OPTIONS=--dns-result-order=ipv4first 强制 IPv4 优先。
+#   3. npmmirror 的 audit 端点在部分网络下不可用，且该 CDN 在本机实测被限速；
+#      华为源实测 6.5 MB/s，作为 registry 唯一来源。
+FROM node:alpine
+
+ENV NODE_OPTIONS=--dns-result-order=ipv4first
+
+# ffmpeg：worker 视频预览；python3/make/g++：native 模块编译（diskusage 等）
+RUN apk add --no-cache ffmpeg python3 make g++
+
+RUN npm config set registry https://mirrors.huaweicloud.com/repository/npm/ \
+ && npm i -g pnpm@10.34.6 \
+ && pnpm config set registry https://mirrors.huaweicloud.com/repository/npm/
