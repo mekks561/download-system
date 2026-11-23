@@ -15,13 +15,16 @@ interface PreviewFile {
 
 interface ApiFile {
   id: number;
-  filename: string;
+  name: string;
   path: string;
+  type: string;
   size: number;
-  status: string;
-  created_at: string;
-  completed_at: string | null;
-  parent_id: number | null;
+  isDirectory: boolean;
+  parentId: number | null;
+  source: 'download' | 'upload';
+  sourceId: number | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 const Files: React.FC = () => {
@@ -61,24 +64,23 @@ const Files: React.FC = () => {
 
   const convertApiFileToFileItem = useCallback((apiFile: ApiFile): FileItem => ({
     id: String(apiFile.id),
-    name: apiFile.filename,
-    type: getFileType(apiFile.filename),
+    name: apiFile.name,
+    type: apiFile.isDirectory ? 'folder' : getFileType(apiFile.name),
     path: apiFile.path,
     size: apiFile.size,
-    mime_type: getMimeType(apiFile.filename),
-    is_folder: false,
-    parent_id: apiFile.parent_id ? String(apiFile.parent_id) : null,
-    created_at: apiFile.created_at,
-    modified_at: apiFile.completed_at || apiFile.created_at,
+    mime_type: getMimeType(apiFile.name),
+    is_folder: apiFile.isDirectory,
+    parent_id: apiFile.parentId ? String(apiFile.parentId) : null,
+    created_at: apiFile.createdAt,
+    modified_at: apiFile.updatedAt,
   }), []);
 
   const fetchFiles = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await apiClient.get<{ data: ApiFile[]; total: number }>('/files');
-      if (response.success && response.data) {
-        const fileItems = response.data.data.map(convertApiFileToFileItem);
-        setFiles(fileItems);
+      const response = await apiClient.get<ApiFile[]>('/files');
+      if (response.success && Array.isArray(response.data)) {
+        setFiles(response.data.map(convertApiFileToFileItem));
       }
     } catch {
       showToast('获取文件列表失败', 'error');
@@ -133,9 +135,9 @@ const Files: React.FC = () => {
     }
 
     try {
-      const response = await apiClient.put<{ data: { id: number; original_filename: string; file_path: string } }>(
-        `/files/${file.id}`,
-        { newName }
+      const response = await apiClient.patch<ApiFile>(
+        `/files/${file.id}/rename`,
+        { name: newName }
       );
       if (response.success) {
         setFiles(prev => prev.map(f =>
@@ -154,9 +156,9 @@ const Files: React.FC = () => {
 
   const handleFileMove = useCallback(async (file: FileItem, targetFolderId: string) => {
     try {
-      const response = await apiClient.post<{ data: { id: number; file_path: string } }>(
-        '/files/move',
-        { id: parseInt(file.id), targetFolderId: parseInt(targetFolderId) }
+      const response = await apiClient.patch<ApiFile>(
+        `/files/${file.id}/move`,
+        { parentId: targetFolderId ? parseInt(targetFolderId) : null }
       );
       if (response.success) {
         setFiles(prev => prev.map(f => {
@@ -188,23 +190,12 @@ const Files: React.FC = () => {
     }
 
     try {
-      const response = await apiClient.post<{ name: string; path: string; parentId: string | null; createdAt: string }>(
+      const response = await apiClient.post<ApiFile>(
         '/files/folder',
         { name, parentId: parentId ? parseInt(parentId) : null }
       );
-      if (response.success) {
-        const newFolder: FileItem = {
-          id: Date.now().toString(),
-          name,
-          type: 'folder',
-          path: '/',
-          size: 0,
-          is_folder: true,
-          parent_id: parentId,
-          created_at: response.data?.createdAt || new Date().toISOString(),
-          modified_at: new Date().toISOString(),
-        };
-        setFiles(prev => [...prev, newFolder]);
+      if (response.success && response.data) {
+        setFiles(prev => [...prev, convertApiFileToFileItem(response.data as ApiFile)]);
         showToast(`文件夹 "${name}" 已创建`, 'success');
       } else {
         showToast(response.message || '创建失败', 'error');
@@ -212,7 +203,7 @@ const Files: React.FC = () => {
     } catch {
       showToast('创建文件夹失败', 'error');
     }
-  }, [showToast]);
+  }, [showToast, convertApiFileToFileItem]);
 
   const handleFolderDelete = useCallback(async (folder: FileItem) => {
     if (isDeleting) return;
@@ -241,9 +232,9 @@ const Files: React.FC = () => {
     }
 
     try {
-      const response = await apiClient.put<{ data: { id: number; original_filename: string; file_path: string } }>(
-        `/files/${folder.id}`,
-        { newName }
+      const response = await apiClient.patch<ApiFile>(
+        `/files/${folder.id}/rename`,
+        { name: newName }
       );
       if (response.success) {
         setFiles(prev => prev.map(f =>
@@ -266,15 +257,17 @@ const Files: React.FC = () => {
 
     setIsDeleting(true);
     try {
-      const ids = filesToDelete.map(f => parseInt(f.id));
-      const response = await apiClient.post<void>('/files/batch-delete', { ids });
-      if (response.success) {
-        const idsToDelete = new Set(filesToDelete.map(f => f.id));
-        setFiles(prev => prev.filter(f => !idsToDelete.has(f.id)));
-        showToast(`已删除 ${filesToDelete.length} 个项目`, 'success');
-      } else {
-        showToast(response.message || '批量删除失败', 'error');
+      // 后端没有批量端点，逐个删除；任一失败即停止并保留未删除项
+      for (const item of filesToDelete) {
+        const response = await apiClient.delete<void>(`/files/${item.id}`);
+        if (!response.success) {
+          showToast(response.message || `"${item.name}" 删除失败`, 'error');
+          return;
+        }
       }
+      const idsToDelete = new Set(filesToDelete.map(f => f.id));
+      setFiles(prev => prev.filter(f => !idsToDelete.has(f.id)));
+      showToast(`已删除 ${filesToDelete.length} 个项目`, 'success');
     } catch {
       showToast('批量删除失败', 'error');
     } finally {
@@ -284,27 +277,31 @@ const Files: React.FC = () => {
 
   const handleBatchMove = useCallback(async (filesToMove: FileItem[], targetFolderId: string) => {
     try {
-      const ids = filesToMove.map(f => parseInt(f.id));
-      const response = await apiClient.post<void>('/files/move', { ids, targetFolderId: parseInt(targetFolderId) });
-      if (response.success) {
-        const idsToMove = new Set(filesToMove.map(f => f.id));
-        setFiles(prev => prev.map(f => {
-          if (idsToMove.has(f.id)) {
-            const targetFolder = prev.find(p => p.id === targetFolderId);
-            const newPath = targetFolder ? `${targetFolder.path}${targetFolder.name}/` : '/';
-            return {
-              ...f,
-              parent_id: targetFolderId,
-              path: newPath,
-              modified_at: new Date().toISOString(),
-            };
-          }
-          return f;
-        }));
-        showToast(`已移动 ${filesToMove.length} 个项目`, 'success');
-      } else {
-        showToast(response.message || '批量移动失败', 'error');
+      // 后端没有批量端点，逐个移动；任一失败即停止并保留未移动项
+      for (const item of filesToMove) {
+        const response = await apiClient.patch<ApiFile>(`/files/${item.id}/move`, {
+          parentId: targetFolderId ? parseInt(targetFolderId) : null,
+        });
+        if (!response.success) {
+          showToast(response.message || `"${item.name}" 移动失败`, 'error');
+          return;
+        }
       }
+      const idsToMove = new Set(filesToMove.map(f => f.id));
+      setFiles(prev => prev.map(f => {
+        if (idsToMove.has(f.id)) {
+          const targetFolder = prev.find(p => p.id === targetFolderId);
+          const newPath = targetFolder ? `${targetFolder.path}${targetFolder.name}/` : '/';
+          return {
+            ...f,
+            parent_id: targetFolderId,
+            path: newPath,
+            modified_at: new Date().toISOString(),
+          };
+        }
+        return f;
+      }));
+      showToast(`已移动 ${filesToMove.length} 个项目`, 'success');
     } catch {
       showToast('批量移动失败', 'error');
     }
@@ -316,7 +313,7 @@ const Files: React.FC = () => {
 
   const handleDownload = () => {
     if (previewFile) {
-      window.open(`/api/uploads/${previewFile.id}/download`, '_blank');
+      window.open(`/api/files/${previewFile.id}/download`, '_blank');
     }
   };
 

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FileSource } from '../enums.js';
 
 export const FileSchema = z.object({
   id: z.number().int().positive(),
@@ -9,6 +10,8 @@ export const FileSchema = z.object({
   size: z.number().int().nonnegative(),
   isDirectory: z.boolean(),
   parentId: z.number().int().positive().nullable(),
+  source: FileSource,
+  sourceId: z.number().int().positive().nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });

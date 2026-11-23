@@ -1,49 +1,33 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from './ui/shadcn/Card';
+import { Card, CardContent } from './ui/shadcn/Card';
 import { Badge } from './ui/shadcn/Badge';
 import { useToast } from './Toast';
 import { API_BASE_URL } from '../constants/api';
 import { formatBytes, formatDate } from '../utils/format';
 
-interface Upload {
+interface FileOption {
   id: number;
-  original_name: string;
-  file_size: number;
-  mime_type: string;
+  name: string;
+  size: number;
+  isDirectory: boolean;
+  source: 'download' | 'upload';
 }
 
 interface Share {
   id: number;
-  upload_id: number;
-  share_token: string;
-  share_url: string;
-  has_password: boolean;
-  expires_at: string | null;
-  max_downloads: number;
-  download_count: number;
-  view_count: number;
-  is_active: boolean;
-  created_at: string;
-  original_name: string;
-  file_size: number;
+  fileId: number;
+  token: string;
+  password: string | null;
+  expiresAt: string | null;
+  downloadLimit: number | null;
+  downloadCount: number;
+  status: 'active' | 'disabled' | 'expired';
+  createdAt: string;
 }
 
 interface ShareManagerProps {
   isOpen: boolean;
   onClose: () => void;
-}
-
-interface ShareStats {
-  totalShares: number;
-  activeShares: number;
-  totalDownloads: number;
-  recentAccess: Array<{
-    share_id: number;
-    original_name: string;
-    access_type: string;
-    accessed_at: string;
-    ip_address: string;
-  }>;
 }
 
 interface ApiResponse<T> {
@@ -55,7 +39,7 @@ interface ApiResponse<T> {
 const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
   const { showToast } = useToast();
   const [shares, setShares] = useState<Share[]>([]);
-  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [files, setFiles] = useState<FileOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [selectedFile, setSelectedFile] = useState<number | null>(null);
@@ -64,54 +48,22 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
   const [shareSettings, setShareSettings] = useState({
     password: '',
     expires_in_hours: 24,
-    max_downloads: 10
+    max_downloads: 10,
   });
   const [newShareUrl, setNewShareUrl] = useState('');
-  const [stats, setStats] = useState<ShareStats | null>(null);
-  const [showStats, setShowStats] = useState(false);
-  const [editingShare, setEditingShare] = useState<Share | null>(null);
-  const [editSettings, setEditSettings] = useState({
-    password: '',
-    expires_in_hours: 24,
-    max_downloads: 10
-  });
 
-  const fetchStats = useCallback(async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/shares/stats`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      const data = await response.json() as ApiResponse<ShareStats>;
-      if (data.success && data.data) {
-        setStats(data.data);
-      }
-    } catch (error) {
-      console.error('获取分享统计失败:', error);
-      showToast('获取分享统计失败', 'error');
-    }
-  }, [showToast]);
+  const shareUrl = (share: Share) => `${window.location.origin}/share/${share.token}`;
+  const fileName = (fileId: number) => files.find((f) => f.id === fileId)?.name ?? `文件 #${fileId}`;
+  const fileSize = (fileId: number) => files.find((f) => f.id === fileId)?.size ?? 0;
 
-  useEffect(() => {
-    if (isOpen) {
-      void fetchShares();
-      void fetchUploads();
-      void fetchStats();
-    }
-  }, [isOpen, fetchStats]);
-
-  const fetchShares = async () => {
+  const fetchShares = useCallback(async () => {
     setLoading(true);
     try {
       const token = localStorage.getItem('token');
       const response = await fetch(`${API_BASE_URL}/shares`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await response.json() as ApiResponse<Share[]>;
+      const data = (await response.json()) as ApiResponse<Share[]>;
       if (data.success && data.data) {
         setShares(data.data);
       }
@@ -120,28 +72,38 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchUploads = async () => {
+  const fetchFiles = useCallback(async () => {
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/uploads`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+      const response = await fetch(`${API_BASE_URL}/files`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await response.json() as ApiResponse<Upload[]>;
+      const data = (await response.json()) as ApiResponse<Array<FileOption & { sourceId: number | null }>>;
       if (data.success && data.data) {
-        setUploads(data.data);
+        // 分享只支持已登记实体文件的下载域文件（上传登记为二期）
+        setFiles(data.data.filter((file) => !file.isDirectory && file.source === 'download'));
       }
     } catch (error) {
-      console.error('获取上传列表失败:', error);
+      console.error('获取文件列表失败:', error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      void fetchShares();
+      void fetchFiles();
+    }
+  }, [isOpen, fetchShares, fetchFiles]);
 
   const createShare = async () => {
     if (!selectedFile) {
       showToast('请选择要分享的文件', 'warning');
+      return;
+    }
+    if (shareSettings.password && shareSettings.password.length < 4) {
+      showToast('访问密码至少 4 位', 'warning');
       return;
     }
 
@@ -151,19 +113,22 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          upload_id: selectedFile,
-          password: shareSettings.password || null,
-          expires_in_hours: shareSettings.expires_in_hours,
-          max_downloads: shareSettings.max_downloads
-        })
+          fileId: selectedFile,
+          password: shareSettings.password || undefined,
+          expiresAt:
+            shareSettings.expires_in_hours > 0
+              ? new Date(Date.now() + shareSettings.expires_in_hours * 3600 * 1000).toISOString()
+              : undefined,
+          downloadLimit: shareSettings.max_downloads > 0 ? shareSettings.max_downloads : undefined,
+        }),
       });
 
-      const data = await response.json() as ApiResponse<{ share_url: string }>;
+      const data = (await response.json()) as ApiResponse<Share>;
       if (data.success && data.data) {
-        setNewShareUrl(data.data.share_url);
+        setNewShareUrl(shareUrl(data.data));
         void fetchShares();
         setShowCreate(false);
         resetForm();
@@ -184,12 +149,10 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
       const token = localStorage.getItem('token');
       const response = await fetch(`${API_BASE_URL}/shares/${deleteConfirmId}`, {
         method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
+        headers: { Authorization: `Bearer ${token}` },
       });
 
-      const data = await response.json() as ApiResponse<unknown>;
+      const data = (await response.json()) as ApiResponse<unknown>;
       if (data.success) {
         void fetchShares();
         showToast('分享链接已删除', 'success');
@@ -214,21 +177,22 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const toggleShareStatus = async (shareId: number, currentStatus: boolean) => {
+  const toggleShareStatus = async (share: Share) => {
+    const nextStatus = share.status === 'active' ? 'disabled' : 'active';
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/shares/${shareId}/toggle`, {
+      const response = await fetch(`${API_BASE_URL}/shares/${share.id}`, {
         method: 'PATCH',
         headers: {
-          'Authorization': `Bearer ${token}`
-        }
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: nextStatus }),
       });
 
-      const data = await response.json() as ApiResponse<{ is_active: boolean }>;
-      if (data.success) {
-        setShares(prev => prev.map(s =>
-          s.id === shareId ? { ...s, is_active: data.data?.is_active ?? !currentStatus } : s
-        ));
+      const data = (await response.json()) as ApiResponse<Share>;
+      if (data.success && data.data) {
+        setShares((prev) => prev.map((s) => (s.id === share.id ? { ...s, ...data.data } : s)));
         showToast(data.message || '状态已更新', 'success');
       } else {
         showToast(data.message || '操作失败', 'error');
@@ -238,54 +202,10 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
     }
   };
 
-  const startEditShare = useCallback((share: Share) => {
-    setEditingShare(share);
-    setEditSettings({
-      password: '',
-      expires_in_hours: share.expires_at ? Math.ceil((new Date(share.expires_at).getTime() - Date.now()) / (1000 * 60 * 60)) : 0,
-      max_downloads: share.max_downloads
-    });
-  }, []);
-
-  const updateShareSettings = async () => {
-    if (!editingShare) return;
-
-    try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/shares/${editingShare.id}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify(editSettings)
-      });
-
-      const data = await response.json() as ApiResponse<Share>;
-      if (data.success && data.data) {
-        setShares(prev => prev.map(s =>
-          s.id === editingShare.id ? { ...s, ...data.data } : s
-        ));
-        setEditingShare(null);
-        showToast('分享设置已更新', 'success');
-      } else {
-        showToast(data.message || '更新失败', 'error');
-      }
-    } catch {
-      showToast('更新失败', 'error');
-    }
-  };
-
   const resetForm = () => {
     setSelectedFile(null);
-    setShareSettings({
-      password: '',
-      expires_in_hours: 24,
-      max_downloads: 10
-    });
+    setShareSettings({ password: '', expires_in_hours: 24, max_downloads: 10 });
   };
-
-  
 
   if (!isOpen) return null;
 
@@ -313,56 +233,9 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
           >
             🔄 刷新
           </button>
-          <button
-            onClick={() => setShowStats(!showStats)}
-            className="px-5 py-2.5 bg-amber-500 text-white rounded-lg text-sm font-medium hover:bg-amber-600 transition-colors"
-          >
-            📊 统计 {showStats && '(隐藏)'}
-          </button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-6 py-5">
-          {showStats && stats && (
-            <Card className="mb-5">
-              <CardHeader>
-                <CardTitle className="text-base">📊 分享统计</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-3 gap-4 mb-5">
-                  <div className="bg-gray-50 rounded-lg p-4 text-center">
-                    <div className="text-2xl font-bold text-blue-500">{stats.totalShares}</div>
-                    <div className="text-xs text-gray-500">总分享数</div>
-                  </div>
-                  <div className="bg-gray-50 rounded-lg p-4 text-center">
-                    <div className="text-2xl font-bold text-emerald-500">{stats.activeShares}</div>
-                    <div className="text-xs text-gray-500">有效分享</div>
-                  </div>
-                  <div className="bg-gray-50 rounded-lg p-4 text-center">
-                    <div className="text-2xl font-bold text-purple-500">{stats.totalDownloads}</div>
-                    <div className="text-xs text-gray-500">总下载量</div>
-                  </div>
-                </div>
-                {stats.recentAccess && stats.recentAccess.length > 0 && (
-                  <div className="pt-4 border-t border-gray-100">
-                    <h4 className="text-sm font-semibold text-gray-900 mb-3">最近访问记录</h4>
-                    <div className="space-y-2">
-                      {stats.recentAccess.slice(0, 5).map((access) => (
-                        <div key={`${access.share_id}-${access.accessed_at}`} className="flex items-center gap-3 px-3 py-2 bg-white rounded-lg text-sm">
-                          <span className="flex-1 truncate text-gray-900">{access.original_name}</span>
-                          <span className={`px-2 py-1 rounded text-xs font-medium ${
-                            access.access_type === 'download' ? 'bg-blue-50 text-blue-600' : 'bg-amber-50 text-amber-600'
-                          }`}>
-                            {access.access_type === 'download' ? '⬇️ 下载' : '👁️ 查看'}
-                          </span>
-                          <span className="text-xs text-gray-500 whitespace-nowrap">{formatDate(access.accessed_at)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
           {loading ? (
             <div className="text-center py-15 text-gray-500">加载中...</div>
           ) : shares.length === 0 ? (
@@ -383,11 +256,11 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
                   <CardContent className="p-4">
                     <div className="flex justify-between items-start mb-3">
                       <div className="flex-1">
-                        <div className="font-semibold text-gray-900 text-sm">{share.original_name}</div>
-                        <div className="text-xs text-gray-500 mt-1">📄 {formatBytes(share.file_size)}</div>
+                        <div className="font-semibold text-gray-900 text-sm">{fileName(share.fileId)}</div>
+                        <div className="text-xs text-gray-500 mt-1">📄 {formatBytes(fileSize(share.fileId))}</div>
                       </div>
-                      <Badge className={share.is_active ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-gray-500 hover:bg-gray-600'}>
-                        {share.is_active ? '✓ 有效' : '✗ 已失效'}
+                      <Badge className={share.status === 'active' ? 'bg-emerald-500 hover:bg-emerald-600' : 'bg-gray-500 hover:bg-gray-600'}>
+                        {share.status === 'active' ? '✓ 有效' : '✗ 已失效'}
                       </Badge>
                     </div>
 
@@ -395,11 +268,11 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
                       <input
                         type="text"
                         className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-xs bg-white"
-                        value={share.share_url}
+                        value={shareUrl(share)}
                         readOnly
                       />
                       <button
-                        onClick={() => { void copyToClipboard(share.share_url); }}
+                        onClick={() => { void copyToClipboard(shareUrl(share)); }}
                         className="px-4 py-2 bg-emerald-500 text-white rounded-lg text-xs font-medium hover:bg-emerald-600 transition-colors whitespace-nowrap"
                       >
                         📋 复制
@@ -408,39 +281,33 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
 
                     <div className="grid grid-cols-2 gap-2 mb-3 text-xs text-gray-500">
                       <div>
-                        <span className="font-medium">访问：</span>
-                        <span>{share.view_count} 次</span>
-                      </div>
-                      <div>
                         <span className="font-medium">下载：</span>
-                        <span>{share.download_count} / {share.max_downloads}</span>
+                        <span>{share.downloadCount} / {share.downloadLimit ?? '不限'}</span>
                       </div>
                       <div>
                         <span className="font-medium">密码：</span>
-                        <span>{share.has_password ? '✓ 有' : '无'}</span>
+                        <span>{share.password ? '✓ 有' : '无'}</span>
                       </div>
                       <div>
                         <span className="font-medium">过期：</span>
-                        <span>{share.expires_at ? formatDate(share.expires_at) : '永久'}</span>
+                        <span>{share.expiresAt ? formatDate(share.expiresAt) : '永久'}</span>
+                      </div>
+                      <div>
+                        <span className="font-medium">创建：</span>
+                        <span>{formatDate(share.createdAt)}</span>
                       </div>
                     </div>
 
                     <div className="flex justify-end gap-2">
                       <button
-                        onClick={() => { void toggleShareStatus(share.id, share.is_active); }}
+                        onClick={() => { void toggleShareStatus(share); }}
                         className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                          share.is_active
+                          share.status === 'active'
                             ? 'bg-amber-100 text-amber-600 hover:bg-amber-200'
                             : 'bg-emerald-100 text-emerald-600 hover:bg-emerald-200'
                         }`}
                       >
-                        {share.is_active ? '⏸️ 禁用' : '▶️ 启用'}
-                      </button>
-                      <button
-                        onClick={() => startEditShare(share)}
-                        className="px-3 py-1.5 bg-blue-100 text-blue-600 rounded-md text-xs font-medium hover:bg-blue-200 transition-colors"
-                      >
-                        ✏️ 编辑
+                        {share.status === 'active' ? '⏸️ 禁用' : '▶️ 启用'}
                       </button>
                       <button
                         onClick={() => setDeleteConfirmId(share.id)}
@@ -459,7 +326,7 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
         {showCreate && (
           <div className="px-6 py-5 border-t border-gray-100 bg-gray-50">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">创建分享链接</h3>
-            
+
             <div className="mb-4">
               <label className="block text-sm font-semibold text-gray-900 mb-2">选择文件 *</label>
               <select
@@ -468,54 +335,45 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
                 onChange={(e) => setSelectedFile(Number(e.target.value))}
               >
                 <option value="">请选择文件</option>
-                {uploads.map((upload) => (
-                  <option key={upload.id} value={upload.id}>
-                    {upload.original_name} ({formatBytes(upload.file_size)})
+                {files.map((file) => (
+                  <option key={file.id} value={file.id}>
+                    {file.name} ({formatBytes(file.size)})
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="mb-4">
-              <label className="block text-sm font-semibold text-gray-900 mb-2">访问密码（可选）</label>
+              <label className="block text-sm font-semibold text-gray-900 mb-2">访问密码（可选，至少 4 位）</label>
               <input
                 type="password"
                 className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
                 value={shareSettings.password}
-                onChange={(e) => setShareSettings({
-                  ...shareSettings,
-                  password: e.target.value
-                })}
+                onChange={(e) => setShareSettings({ ...shareSettings, password: e.target.value })}
                 placeholder="留空则无密码保护"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-4 mb-6">
               <div>
-                <label className="block text-sm font-semibold text-gray-900 mb-2">有效期（小时）</label>
+                <label className="block text-sm font-semibold text-gray-900 mb-2">有效期（小时，0 为永久）</label>
                 <input
                   type="number"
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
                   value={shareSettings.expires_in_hours}
-                  onChange={(e) => setShareSettings({
-                    ...shareSettings,
-                    expires_in_hours: parseInt(e.target.value) || 0
-                  })}
+                  onChange={(e) => setShareSettings({ ...shareSettings, expires_in_hours: parseInt(e.target.value) || 0 })}
                   min="0"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-semibold text-gray-900 mb-2">最大下载次数</label>
+                <label className="block text-sm font-semibold text-gray-900 mb-2">最大下载次数（0 为不限）</label>
                 <input
                   type="number"
                   className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
                   value={shareSettings.max_downloads}
-                  onChange={(e) => setShareSettings({
-                    ...shareSettings,
-                    max_downloads: parseInt(e.target.value) || 1
-                  })}
-                  min="1"
+                  onChange={(e) => setShareSettings({ ...shareSettings, max_downloads: parseInt(e.target.value) || 0 })}
+                  min="0"
                 />
               </div>
             </div>
@@ -589,74 +447,6 @@ const ShareManager: React.FC<ShareManagerProps> = ({ isOpen, onClose }) => {
               >
                 关闭
               </button>
-            </div>
-          </div>
-        )}
-
-        {editingShare && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={() => setEditingShare(null)}>
-            <div className="bg-white rounded-xl p-6 max-w-md w-[90%] shadow-xl" onClick={(e) => e.stopPropagation()}>
-              <h3 className="text-lg font-semibold text-gray-900 mb-4">✏️ 编辑分享设置</h3>
-              <p className="text-sm text-gray-500 mb-4">文件：{editingShare.original_name}</p>
-
-              <div className="mb-4">
-                <label className="block text-sm font-semibold text-gray-900 mb-2">新访问密码（留空保持不变）</label>
-                <input
-                  type="password"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-                  value={editSettings.password}
-                  onChange={(e) => setEditSettings({
-                    ...editSettings,
-                    password: e.target.value
-                  })}
-                  placeholder="设置新密码"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 mb-6">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">有效期（小时）</label>
-                  <input
-                    type="number"
-                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-                    value={editSettings.expires_in_hours}
-                    onChange={(e) => setEditSettings({
-                      ...editSettings,
-                      expires_in_hours: parseInt(e.target.value) || 0
-                    })}
-                    min="0"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-sm font-semibold text-gray-900 mb-2">最大下载次数</label>
-                  <input
-                    type="number"
-                    className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-                    value={editSettings.max_downloads}
-                    onChange={(e) => setEditSettings({
-                      ...editSettings,
-                      max_downloads: parseInt(e.target.value) || 1
-                    })}
-                    min="1"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-3 justify-end">
-                <button
-                  onClick={() => setEditingShare(null)}
-                  className="px-5 py-2.5 bg-white text-gray-600 border border-gray-200 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors"
-                >
-                  取消
-                </button>
-                <button
-                  onClick={() => void updateShareSettings()}
-                  className="px-5 py-2.5 bg-blue-500 text-white rounded-lg text-sm font-medium hover:bg-blue-600 transition-colors"
-                >
-                  保存更改
-                </button>
-              </div>
             </div>
           </div>
         )}

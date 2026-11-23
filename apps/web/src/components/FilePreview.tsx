@@ -136,7 +136,7 @@ const FilePreview: React.FC<FilePreviewProps> = ({ isOpen, onClose, fileName, fi
                 文件预览
               </p>
               <a
-                href={`/api/uploads/${file.id}/download`}
+                href={`/api/files/${file.id}/download`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-4 px-6 py-2 bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded-xl hover:shadow-lg transition-all"

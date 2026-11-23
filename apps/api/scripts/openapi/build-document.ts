@@ -1440,6 +1440,14 @@ export function buildOpenApiDocument() {
     404: err(404),
   });
 
+  const tokenParam = () => ({
+    name: 'token',
+    in: 'path' as const,
+    required: true,
+    description: '分享 token',
+    schema: { type: 'string' as const },
+  });
+
   const additionalOps: PathDef[] = [
     // ---- 认证 / 下载 / AI ----
     {
@@ -1469,6 +1477,44 @@ export function buildOpenApiDocument() {
       summary: '下载已完成的任务文件',
       security: withAuth,
       parameters: [idParam()],
+      responses: opResponses('文件二进制流（Content-Disposition: attachment）', false, true),
+    },
+    {
+      method: 'get',
+      path: '/api/files/{id}/download',
+      tags: ['Files'],
+      summary: '下载已登记的文件（统一解析链）',
+      description:
+        '只信任 File.source/sourceId 推导物理位置，不读取 File.path。' +
+        '存储节点离线返回 503；物理文件缺失返回 404；来源下载记录已删除返回 410。',
+      security: withAuth,
+      parameters: [idParam()],
+      responses: opResponses('文件二进制流（Content-Disposition: attachment）', false, true),
+    },
+    {
+      method: 'get',
+      path: '/api/public/shares/{token}',
+      tags: ['Shares'],
+      summary: '公开分享信息（无需登录）',
+      parameters: [tokenParam()],
+      responses: opResponses('分享文件信息', true),
+    },
+    {
+      method: 'post',
+      path: '/api/public/shares/{token}',
+      tags: ['Shares'],
+      summary: '校验分享访问密码',
+      parameters: [tokenParam()],
+      request: body(z.object({ password: z.string().optional() }), '访问密码'),
+      responses: opResponses('分享文件信息', true),
+    },
+    {
+      method: 'post',
+      path: '/api/public/shares/{token}/download',
+      tags: ['Shares'],
+      summary: '通过分享下载文件（无需登录）',
+      parameters: [tokenParam()],
+      request: body(z.object({ password: z.string().optional() }), '访问密码'),
       responses: opResponses('文件二进制流（Content-Disposition: attachment）', false, true),
     },
     {

@@ -4,6 +4,7 @@ import { HttpEngine, BaseEngine, BT_DISABLED_MESSAGE, partSizeFor } from '@dm/en
 import { resolve, join } from 'node:path';
 import { WorkerPluginHost } from '../plugins/WorkerPluginHost.js';
 import { transferFileFromUrl } from './file-transfer.js';
+import { purgeDownloadFiles } from './file-purge.js';
 
 export class TaskService {
   private redis: Redis;
@@ -109,7 +110,10 @@ export class TaskService {
 
     engine.on('complete', (c) => {
       if (!isCurrent()) return;
-      const fullPath = join(this.downloadRoot, payload.filename || c.filename || 'unknown');
+      // 引擎遇到同名文件会自动改名，必须上报实际文件名与绝对路径，
+      // 否则下载记录与物理落点会长期不一致（流式下载/删除都会找错文件）。
+      const actualName = c.filename || payload.filename || 'unknown';
+      const fullPath = c.path || join(this.downloadRoot, actualName);
       this.reportProgress(
         payload.taskId,
         'completed',
@@ -119,7 +123,9 @@ export class TaskService {
         '0',
         0,
         undefined,
-        fullPath
+        fullPath,
+        undefined,
+        actualName
       );
       this.engines.delete(payload.taskId);
       settleStop();
@@ -129,9 +135,9 @@ export class TaskService {
         void this.pluginHost.broadcast('DOWNLOAD_COMPLETE', {
           taskId: payload.taskId.toString(),
           url: payload.url,
-          filename: payload.filename || 'unknown',
+          filename: actualName,
           userId: payload.userId,
-          path: join(this.downloadRoot, payload.filename || 'unknown')
+          path: fullPath
         });
       }
     });
@@ -216,6 +222,22 @@ export class TaskService {
       }
 
       const engine = this.engines.get(payload.taskId);
+
+      // delete 必须覆盖「引擎已不存在」的情况：任务完成时引擎已被移除，
+      // 旧实现在这里直接 return，导致分布式删除已完成任务时不删物理文件。
+      if (payload.action === 'delete') {
+        if (engine) await engine.cancel();
+        if (payload.filename) {
+          const result = purgeDownloadFiles(this.downloadRoot, payload.filename);
+          await this.sendLog(
+            payload.taskId,
+            'info',
+            result.existed || result.partExisted ? '已清理任务物理文件' : '任务物理文件不存在，跳过清理'
+          );
+        }
+        return;
+      }
+
       if (!engine) return;
 
       if (payload.action === 'pause') {
@@ -277,7 +299,8 @@ export class TaskService {
     peers: number = 0,
     error?: string,
     fullPath?: string,
-    migrationReused?: boolean
+    migrationReused?: boolean,
+    filename?: string
   ) {
     const update: TaskUpdatePayload = {
       taskId,
@@ -289,6 +312,7 @@ export class TaskService {
       speed,
       peers,
       error,
+      filename,
       fullPath,
       migrationReused,
       timestamp: new Date().toISOString(),

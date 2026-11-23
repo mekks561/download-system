@@ -16,8 +16,12 @@ interface ShareFile {
 interface ShareApiResponse {
   success: boolean;
   message?: string;
+  error?: { message?: string };
   data?: ShareFile;
 }
+
+const errorMessage = (data: ShareApiResponse, fallback: string) =>
+  data.error?.message || data.message || fallback;
 
 interface ShareState {
   loading: boolean;
@@ -64,16 +68,17 @@ const SharePreview: React.FC = () => {
 
   const fetchShareInfo = useCallback(async (shareToken: string) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/shares/${shareToken}`);
+      const response = await fetch(`${API_BASE_URL}/public/shares/${shareToken}`);
       const data = (await response.json()) as ShareApiResponse;
 
       if (!data.success) {
-        if (data.message === '请输入访问密码') {
+        // 后端用 401 表达「需要密码」，不再依赖中文字符串匹配
+        if (response.status === 401) {
           dispatchShare({ type: 'SET_PASSWORD_INPUT', show: true });
           dispatchShare({ type: 'SET_LOADING', loading: false });
           return;
         }
-        dispatchShare({ type: 'SET_ERROR', error: data.message || '分享链接无效' });
+        dispatchShare({ type: 'SET_ERROR', error: errorMessage(data, '分享链接无效') });
         dispatchShare({ type: 'SET_LOADING', loading: false });
         return;
       }
@@ -101,7 +106,7 @@ const SharePreview: React.FC = () => {
     if (!password.trim() || !token) return;
 
     try {
-      const response = await fetch(`${API_BASE_URL}/shares/${token}`, {
+      const response = await fetch(`${API_BASE_URL}/public/shares/${token}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -112,11 +117,7 @@ const SharePreview: React.FC = () => {
       const data = (await response.json()) as ShareApiResponse;
 
       if (!data.success) {
-        if (data.message === '请输入访问密码') {
-          dispatchShare({ type: 'SET_ERROR', error: '请输入访问密码' });
-        } else {
-          dispatchShare({ type: 'SET_ERROR', error: data.message || '密码错误' });
-        }
+        dispatchShare({ type: 'SET_ERROR', error: errorMessage(data, '密码错误') });
         return;
       }
 
@@ -139,7 +140,7 @@ const SharePreview: React.FC = () => {
         params.password = password;
       }
 
-      const response = await fetch(`${API_BASE_URL}/shares/${token}/download`, {
+      const response = await fetch(`${API_BASE_URL}/public/shares/${token}/download`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -149,10 +150,10 @@ const SharePreview: React.FC = () => {
 
       if (!response.ok) {
         const data = (await response.json()) as ShareApiResponse;
-        if (data.message === '请输入访问密码') {
+        if (response.status === 401) {
           dispatchShare({ type: 'SET_PASSWORD_INPUT', show: true });
         } else {
-          dispatchShare({ type: 'SET_ERROR', error: data.message || '下载失败' });
+          dispatchShare({ type: 'SET_ERROR', error: errorMessage(data, '下载失败') });
         }
         return;
       }

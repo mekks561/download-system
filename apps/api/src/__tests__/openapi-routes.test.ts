@@ -97,8 +97,8 @@ describe('Express 路由 ↔ openapi.json 覆盖度', () => {
     expect(stale.sort()).toEqual([]);
   });
 
-  it('两端点数量一致且为 102', () => {
-    expect(expressRoutes.size).toBe(102);
-    expect(openApiRoutes.size).toBe(102);
+  it('两端点数量一致且为 106', () => {
+    expect(expressRoutes.size).toBe(106);
+    expect(openApiRoutes.size).toBe(106);
   });
 });

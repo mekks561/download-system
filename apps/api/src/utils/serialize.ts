@@ -61,6 +61,8 @@ export const serializeFile = (r: Prisma.FileGetPayload<Record<string, never>>): 
   size: Number(r.size),
   isDirectory: r.isDirectory,
   parentId: r.parentId,
+  source: r.source,
+  sourceId: r.sourceId,
   createdAt: r.createdAt.toISOString(),
   updatedAt: r.updatedAt.toISOString(),
 });

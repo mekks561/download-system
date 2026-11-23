@@ -5,6 +5,7 @@ import type { FileCreateFolder, FileRename, FileMove } from '@dm/shared';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import type { AuthRequest } from '../middleware/auth.js';
 import * as service from '../services/file.service.js';
+import * as streamService from '../services/file-stream.service.js';
 
 export const list = asyncHandler(async (req: AuthRequest, res: Response) => {
   const parentIdRaw = req.query.parentId as string | undefined;
@@ -69,6 +70,11 @@ export const remove = asyncHandler(async (req: AuthRequest, res: Response) => {
       timestamp: new Date().toISOString(),
     }),
   );
+});
+
+export const download = asyncHandler(async (req: AuthRequest, res: Response) => {
+  const id = Number(req.params.id);
+  await streamService.streamFileContent(id, req.userId!, res);
 });
 
 export const search = asyncHandler(async (req: AuthRequest, res: Response) => {

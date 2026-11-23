@@ -1,11 +1,12 @@
 import http from 'node:http';
-import { createReadStream, existsSync, statSync, mkdirSync, rmSync, unlinkSync } from 'node:fs';
-import { basename, join, resolve, sep } from 'node:path';
+import { createReadStream, existsSync, statSync, mkdirSync, rmSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { parse } from 'node:url';
 import ffmpeg from 'fluent-ffmpeg';
 import AdmZip from 'adm-zip';
 import { WorkerPluginHost } from '../plugins/WorkerPluginHost.js';
 import { archiveFile, restoreArchivedFile, purgeArchivedFile } from './file-archive.js';
+import { purgeDownloadFiles } from './file-purge.js';
 
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -154,19 +155,10 @@ export class InternalServerService {
           if (!filename || basename(filename) !== filename || filename === '.' || filename === '..') {
             throw new Error(`非法文件名: ${filename}`);
           }
-          const filePath = resolve(this.downloadRoot, filename);
-          const rootPrefix = this.downloadRoot.endsWith(sep) ? this.downloadRoot : `${this.downloadRoot}${sep}`;
-          if (!filePath.startsWith(rootPrefix)) throw new Error(`路径越界: ${filename}`);
-
-          if (!existsSync(filePath)) {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ success: true, existed: false }));
-            return;
-          }
-          if (!statSync(filePath).isFile()) throw new Error('拒绝删除非普通文件');
-          unlinkSync(filePath);
+          // 同时清理最终文件与 .part：已完成任务没有引擎，只能靠这里兜底
+          const result = purgeDownloadFiles(this.downloadRoot, filename);
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ success: true, existed: true }));
+          res.end(JSON.stringify({ success: true, ...result }));
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
           res.writeHead(500, { 'Content-Type': 'application/json' });

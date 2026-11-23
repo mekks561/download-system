@@ -157,28 +157,74 @@ export class DownloadManager {
   }
 
   /**
-   * 删除任务及其关联文件
+   * 删除任务及其关联文件。
+   *
+   * 分布式模式下不能只发一条 delete 控制消息：任务完成时 Worker 已移除引擎，
+   * 控制消息无处可落，物理文件会永久残留。这里改为「控制消息停引擎 + 显式
+   * purge 请求拿结果」，purge 失败或节点离线时保留记录并返回明确错误。
    */
   static async remove(id: number, userId: number) {
     const existing = await downloadService.getDownloadById(id, userId);
     const metadata = (existing.metadata ?? {}) as TaskMetadata;
+    const filename = typeof existing.filename === 'string' ? existing.filename : '';
 
     if (metadata.workerId) {
-      const payload: TaskControlPayload = { taskId: id, action: 'delete' };
+      const worker = workerManager.getWorker(metadata.workerId);
+      if (!worker) {
+        throw new AppError(
+          'SERVICE_UNAVAILABLE',
+          503,
+          `存储节点 ${metadata.workerId} 离线，暂无法删除文件，记录已保留`,
+        );
+      }
+
+      const payload: TaskControlPayload = { taskId: id, action: 'delete', filename };
       await redis.publish(`${REDIS_CHANNELS.TASKS_CONTROL}:${metadata.workerId}`, JSON.stringify(payload));
+      await DownloadManager.purgeOnWorker(worker, filename);
+
+      await downloadService.deleteDownload(id, userId);
+      return;
+    }
+
+    const protocol = detectProtocol(existing.url);
+    if (isBtProtocol(protocol)) {
+      await torrentEngine.cancelTorrent(id, userId).catch(() => undefined);
     } else {
-      const protocol = detectProtocol(existing.url);
-      if (isBtProtocol(protocol)) {
-        await torrentEngine.cancelTorrent(id, userId).catch(() => undefined);
-      } else {
-        await httpEngine.cancel(id, userId).catch(() => undefined);
-        if (typeof existing.filename === 'string') {
-          httpEngine.purgeArtifacts(existing.filename);
-        }
+      await httpEngine.cancel(id, userId).catch(() => undefined);
+      if (filename) {
+        httpEngine.purgeDownloadFiles(filename);
       }
     }
-    
+
     await downloadService.deleteDownload(id, userId);
+  }
+
+  /** 调用 worker 的 /internal/purge-file，把清理结果作为删除是否成功的依据 */
+  private static async purgeOnWorker(worker: { ip: string; port: number }, filename: string) {
+    let response;
+    try {
+      response = await axios.post(
+        `http://${worker.ip}:${worker.port}/internal/purge-file`,
+        { filename },
+        {
+          headers: { 'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret' },
+          timeout: 60000,
+          validateStatus: () => true,
+        },
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new AppError('INTERNAL_ERROR', 502, `存储节点清理请求失败，记录已保留: ${message}`);
+    }
+
+    const result = response.data as { success?: boolean; error?: string };
+    if (response.status !== 200 || result.success !== true) {
+      throw new AppError(
+        'INTERNAL_ERROR',
+        502,
+        `存储节点清理失败，记录已保留: ${result.error ?? response.status}`,
+      );
+    }
   }
 
   /**
@@ -186,57 +232,79 @@ export class DownloadManager {
    */
   static async streamFile(id: number, userId: number, res: Response) {
     const download = await downloadService.getDownloadById(id, userId);
-    if (download.status !== 'completed') {
-      throw new AppError('NOT_FOUND', 404, '文件尚未下载完成');
-    }
-
-    const metadata = (download.metadata ?? {}) as TaskMetadata;
-    const filename = download.filename;
-
-    if (metadata.workerId) {
-      // 分布式代理模式
-      const worker = workerManager.getWorker(metadata.workerId);
-      if (!worker) {
-        throw new AppError('SERVICE_UNAVAILABLE', 503, `存储该文件的 Worker (${metadata.workerId}) 目前不在线`);
-      }
-
-      // 工业化 2.0: 更新最后访问时间，用于冷热数据分析
-      void downloadService.updateDownloadMetadataInternal(id, {
-        lastAccessedAt: new Date().toISOString()
-      });
-
-      const internalUrl = `http://${worker.ip}:${worker.port}/internal/stream/${encodeURIComponent(filename)}`;
-      
-      try {
-        const response = await axios({
-          method: 'get',
-          url: internalUrl,
-          responseType: 'stream',
-          headers: {
-            'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret'
-          }
-        });
-
-        res.set(response.headers);
-        (response.data as NodeJS.ReadableStream).pipe(res);
-      } catch (err) {
-        console.error(`[DownloadManager] Proxy failed for ${id}:`, err);
-        throw new AppError('INTERNAL_ERROR', 500, '代理文件流失败');
-      }
-    } else {
-      // 本地模式
-      const root = httpEngine.downloadRoot();
-      const filePath = join(root, filename);
-      if (!existsSync(filePath)) {
-        throw new AppError('NOT_FOUND', 404, '本地文件已丢失');
-      }
-
-      // 工业化 2.0: 更新最后访问时间，用于冷热数据分析
-      void downloadService.updateDownloadMetadataInternal(id, {
-        lastAccessedAt: new Date().toISOString()
-      });
-
-      res.download(filePath, filename);
-    }
+    await streamDownloadFile(download, res);
   }
+}
+
+/**
+ * 统一下载文件解析链（下载页、文件管理、分享共用）：
+ *
+ *   File.sourceId → downloads.id
+ *     → metadata.workerId ?
+ *         有：http://<worker>/internal/stream/<downloads.filename>
+ *         无：<api 下载根>/<downloads.filename>
+ *
+ * 任何读取方都不得自行拼接 File.path / fullPath。
+ */
+export async function streamDownloadFile(
+  download: Awaited<ReturnType<typeof downloadService.getDownloadById>>,
+  res: Response,
+) {
+  if (download.status !== 'completed') {
+    throw new AppError('NOT_FOUND', 404, '文件尚未下载完成');
+  }
+
+  const metadata = (download.metadata ?? {}) as TaskMetadata;
+  const filename = download.filename;
+
+  if (metadata.workerId) {
+    // 分布式代理模式
+    const worker = workerManager.getWorker(metadata.workerId);
+    if (!worker) {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, `存储该文件的 Worker (${metadata.workerId}) 目前不在线`);
+    }
+
+    // 工业化 2.0: 更新最后访问时间，用于冷热数据分析
+    void downloadService.updateDownloadMetadataInternal(download.id, {
+      lastAccessedAt: new Date().toISOString()
+    });
+
+    const internalUrl = `http://${worker.ip}:${worker.port}/internal/stream/${encodeURIComponent(filename)}`;
+
+    try {
+      const response = await axios({
+        method: 'get',
+        url: internalUrl,
+        responseType: 'stream',
+        headers: {
+          'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret'
+        }
+      });
+
+      res.set(response.headers);
+      (response.data as NodeJS.ReadableStream).pipe(res);
+    } catch (err) {
+      const upstreamStatus = axios.isAxiosError(err) ? err.response?.status : undefined;
+      if (upstreamStatus === 404) {
+        throw new AppError('NOT_FOUND', 404, '文件在存储节点上不存在');
+      }
+      console.error(`[DownloadManager] Proxy failed for ${download.id}:`, err);
+      throw new AppError('INTERNAL_ERROR', 500, '代理文件流失败');
+    }
+    return;
+  }
+
+  // 本地模式
+  const root = httpEngine.downloadRoot();
+  const filePath = join(root, filename);
+  if (!existsSync(filePath)) {
+    throw new AppError('NOT_FOUND', 404, '本地文件已丢失');
+  }
+
+  // 工业化 2.0: 更新最后访问时间，用于冷热数据分析
+  void downloadService.updateDownloadMetadataInternal(download.id, {
+    lastAccessedAt: new Date().toISOString()
+  });
+
+  res.download(filePath, filename);
 }

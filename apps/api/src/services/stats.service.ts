@@ -10,7 +10,12 @@ interface OverviewStat {
   downloads: { total: number; completed: number; totalBytes: number; completionRate: number };
   uploads: { total: number; completed: number; totalBytes: number; completionRate: number };
   shares: { total: number };
-  storage: { used: number; total: number };
+  /**
+   * 分层口径：
+   * - used 只聚合 files.size（实体索引口径），删除 File 行即减少；
+   * - downloadBytes / uploadBytes 是任务量口径，仅供展示，**不得与 used 相加**。
+   */
+  storage: { used: number; total: number; downloadBytes: number; uploadBytes: number };
 }
 
 interface TrendPoint {
@@ -101,6 +106,7 @@ export async function getOverview(userId: number): Promise<OverviewStat> {
 
   const downloadTotalBytes = Number(downloadAgg._sum.totalBytes ?? 0);
   const uploadTotalBytes = Number(uploadAgg._sum.totalBytes ?? 0);
+  // storage.used 只认 files.size：下载/上传任务字节数单独展示，避免同一批文件重复计数
   const usedStorage = Number(fileAgg._sum.size ?? 0);
 
   return {
@@ -117,7 +123,12 @@ export async function getOverview(userId: number): Promise<OverviewStat> {
       completionRate: uploadCount === 0 ? 0 : (completedUploads / uploadCount) * 100,
     },
     shares: { total: shareCount },
-    storage: { used: usedStorage, total: STORAGE_QUOTA_BYTES },
+    storage: {
+      used: usedStorage,
+      total: STORAGE_QUOTA_BYTES,
+      downloadBytes: downloadTotalBytes,
+      uploadBytes: uploadTotalBytes,
+    },
   };
 }
 

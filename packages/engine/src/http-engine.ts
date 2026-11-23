@@ -8,7 +8,7 @@ import { BaseEngine } from './base-engine.js';
 
 const USER_AGENT = 'download-manager/1.0 (+distributed-engine)';
 
-function sanitizeFilename(raw: string): string {
+export function sanitizeFilename(raw: string): string {
   const base = basename(raw).replace(/\p{Cc}/gu, '').trim();
   return (base.length > 0 ? base : 'download').slice(0, 200);
 }

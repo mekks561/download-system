@@ -60,12 +60,22 @@ describe('ShareManager Component', () => {
 
   it('should show shares when data is returned', async () => {
     const mockShares = [
-      { id: 1, original_name: 'test.pdf', share_url: 'http://example.com/test.pdf', created_at: '2024-01-01', expires_at: '2024-01-31', download_count: 5, view_count: 10, max_downloads: 10, has_password: false, is_active: true, file_size: 1024 },
+      { id: 1, fileId: 1, token: 'share-token', password: null, expiresAt: null, downloadLimit: 10, downloadCount: 5, status: 'active', createdAt: '2024-01-01T00:00:00.000Z' },
     ];
-    
-    (globalThis.fetch as Mock).mockResolvedValue({
-      json: () => Promise.resolve({ success: true, data: mockShares }),
-    });
+    const mockFiles = [
+      { id: 1, name: 'test.pdf', size: 1024, isDirectory: false, source: 'download', sourceId: 99 },
+    ];
+
+    (globalThis.fetch as Mock).mockImplementation((url: string) =>
+      Promise.resolve({
+        json: () =>
+          Promise.resolve(
+            String(url).endsWith('/files')
+              ? { success: true, data: mockFiles }
+              : { success: true, data: mockShares },
+          ),
+      }),
+    );
     
     renderWithToast(<ShareManager isOpen={true} onClose={mockOnClose} />);
     

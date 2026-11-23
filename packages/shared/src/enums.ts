@@ -16,6 +16,9 @@ export type UserRole = z.infer<typeof UserRole>;
 export const ScheduleType = z.enum(['once', 'daily', 'weekly', 'monthly']);
 export type ScheduleType = z.infer<typeof ScheduleType>;
 
+export const FileSource = z.enum(['download', 'upload']);
+export type FileSource = z.infer<typeof FileSource>;
+
 export const ShareStatus = z.enum(['active', 'disabled', 'expired']);
 export type ShareStatus = z.infer<typeof ShareStatus>;
 

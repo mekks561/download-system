@@ -76,6 +76,10 @@ model File {
   size        BigInt   @default(0)
   isDirectory Boolean  @default(false) @map("is_directory")
   parentId    Int?     @map("parent_id")
+  /** 来源域：download | upload。首期只登记下载，schema 预留上传 */
+  source      FileSource @default(download)
+  /** downloads.id 或 uploads.id；与 source 组成幂等键 */
+  sourceId    Int?       @map("source_id")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
   parent      File?    @relation("FileTree", fields: [parentId], references: [id], onDelete: Cascade)
@@ -84,6 +88,7 @@ model File {
   shares      Share[]
 
   @@unique([userId, parentId, name])
+  @@unique([source, sourceId])
   @@index([userId, parentId])
   @@index([parentId], map: "files_parent_id_fkey")
   @@map("files")
@@ -195,6 +200,11 @@ model GeoPolicy {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("geo_policies")
+}
+
+enum FileSource {
+  download
+  upload
 }
 
 enum UserRole {

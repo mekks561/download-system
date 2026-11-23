@@ -95,7 +95,7 @@ export async function updateDownloadStatusInternal(
  */
 export async function completeDownloadInternal(
   id: number,
-  data: { downloadedBytes?: string; totalBytes?: string; progress?: number },
+  data: { downloadedBytes?: string; totalBytes?: string; progress?: number; filename?: string },
 ) {
   const parseBytes = (value: string | undefined): bigint | undefined => {
     if (value === undefined || value.trim() === '') return undefined;
@@ -112,6 +112,12 @@ export async function completeDownloadInternal(
       ? Math.min(100, Math.max(0, data.progress))
       : 100;
 
+  // 引擎遇到同名文件会自动改名，worker 上报的 filename 才是真实落盘名；
+  // 不写回会导致流式下载与删除都按旧名字找文件（404 或删错目标）。
+  const actualFilename = typeof data.filename === 'string' && data.filename.trim() !== ''
+    ? data.filename
+    : undefined;
+
   const row = await prisma.download.update({
     where: { id },
     data: {
@@ -119,6 +125,7 @@ export async function completeDownloadInternal(
       progress,
       downloadedBytes: parseBytes(data.downloadedBytes),
       totalBytes: parseBytes(data.totalBytes),
+      filename: actualFilename,
       completedAt: new Date(),
     },
   });

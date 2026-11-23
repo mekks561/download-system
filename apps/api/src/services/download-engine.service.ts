@@ -24,6 +24,7 @@ import { emitDownloadProgress, emitDownloadComplete, emitDownloadFailed } from '
 import { getSettings } from './settings.service.js';
 import { pluginHost } from '../config/plugin-host.js';
 import { processDownloadAi } from './ai-processing.service.js';
+import { registerDownloadFile } from './file.service.js';
 
 /** 下载根目录（与 /api/fs 的目录浏览保持一致） */
 export function downloadRoot(): string {
@@ -108,6 +109,8 @@ export async function start(id: number, userId: number): Promise<void> {
       data: {
         status: 'completed',
         progress: 100,
+        // 重名时引擎会自动改名，记录必须跟随真实落盘名
+        filename: c.filename,
         downloadedBytes: BigInt(c.size),
         totalBytes: BigInt(c.size),
         speed: BigInt(0),
@@ -121,6 +124,16 @@ export async function start(id: number, userId: number): Promise<void> {
       filename: c.filename,
       status: 'completed',
       size: c.size,
+    });
+
+    // 完成即登记 files 行（幂等）；失败只记录，不影响下载状态
+    await registerDownloadFile({
+      userId,
+      downloadId: id,
+      filename: c.filename,
+      size: BigInt(Math.max(0, c.size)),
+    }).catch((err: unknown) => {
+      console.error(`[DownloadEngine] 登记 files 行失败 task=${id}:`, err);
     });
 
     // 触发异步 AI 处理
@@ -238,6 +251,13 @@ export async function forceCancel(id: number): Promise<void> {
 /** 删除记录时顺带清掉半成品（纯同步文件操作） */
 export function purgeArtifacts(filename: string): void {
   safeUnlink(partPathFor(downloadRoot(), filename));
+}
+
+/** 删除已完成任务的物理产物（最终文件 + .part），用于本地模式删除下载记录 */
+export function purgeDownloadFiles(filename: string): void {
+  const root = downloadRoot();
+  safeUnlink(join(root, sanitizeFilename(filename)));
+  safeUnlink(partPathFor(root, filename));
 }
 
 /** 进程启动时把上一轮残留的 downloading 回落为 paused（内存态已丢失） */
