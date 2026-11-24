@@ -73,6 +73,54 @@ describe('completeDownloadAndRegister', () => {
     expect(result).toEqual({ filename: 'a (1).zip', persisted: false });
   });
 
+  it('上报 filename 仍是改名前的旧名时，以 fullPath 的 basename 为准', async () => {
+    // 旧版引擎把 .part 原始名当 filename、改名只体现在 path 里
+    mocks.completeDownloadInternal.mockResolvedValue({ filename: 'a (1).zip', totalBytes: 20 });
+
+    const result = await completeDownloadAndRegister({
+      ...basePayload,
+      filename: 'a.zip',
+      fullPath: '/data/a (1).zip',
+    });
+
+    expect(mocks.completeDownloadInternal).toHaveBeenCalledWith(7, {
+      downloadedBytes: '20',
+      totalBytes: '20',
+      progress: 100,
+      filename: 'a (1).zip',
+      metadata: { fullPath: '/data/a (1).zip' },
+    });
+    expect(mocks.registerDownloadFile).toHaveBeenCalledWith({
+      userId: 2,
+      downloadId: 7,
+      filename: 'a (1).zip',
+      size: 20n,
+    });
+    expect(result).toEqual({ filename: 'a (1).zip', persisted: true });
+  });
+
+  it('没有 fullPath 时回退使用上报的 filename', async () => {
+    mocks.completeDownloadInternal.mockResolvedValue({ filename: 'a.zip', totalBytes: 20 });
+
+    const result = await completeDownloadAndRegister({
+      taskId: 7,
+      userId: 2,
+      downloadedBytes: '20',
+      totalBytes: '20',
+      progress: 100,
+      filename: 'a.zip',
+    });
+
+    expect(mocks.completeDownloadInternal).toHaveBeenCalledWith(7, {
+      downloadedBytes: '20',
+      totalBytes: '20',
+      progress: 100,
+      filename: 'a.zip',
+      metadata: undefined,
+    });
+    expect(result).toEqual({ filename: 'a.zip', persisted: true });
+  });
+
   it('登记自身失败不会向上抛出', async () => {
     mocks.completeDownloadInternal.mockResolvedValue({ filename: 'a (1).zip', totalBytes: 20 });
     mocks.registerDownloadFile.mockRejectedValue(new Error('unique constraint'));

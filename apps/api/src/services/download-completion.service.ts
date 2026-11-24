@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import * as downloadService from './download.service.js';
 import * as fileService from './file.service.js';
 
@@ -40,6 +41,18 @@ function toNumber(value: string | undefined): number | undefined {
 export async function completeDownloadAndRegister(
   payload: DownloadCompletionPayload,
 ): Promise<DownloadCompletionResult> {
+  // 真实落盘名以完整路径的 basename 为准（引擎重名改名的最终结果），
+  // 上报的 filename 只作兜底：旧版引擎可能仍传改名前的原始名。
+  const fullPathName =
+    typeof payload.fullPath === 'string' && payload.fullPath.trim() !== ''
+      ? basename(payload.fullPath)
+      : undefined;
+  const reportedFilename =
+    typeof payload.filename === 'string' && payload.filename.trim() !== ''
+      ? payload.filename
+      : undefined;
+  const actualFilename = fullPathName ?? reportedFilename;
+
   const metadataPatch = payload.fullPath ? { fullPath: payload.fullPath } : undefined;
 
   let completed: Awaited<ReturnType<typeof downloadService.completeDownloadInternal>> | null = null;
@@ -48,23 +61,19 @@ export async function completeDownloadAndRegister(
       downloadedBytes: payload.downloadedBytes,
       totalBytes: payload.totalBytes,
       progress: payload.progress,
-      filename: payload.filename,
+      filename: actualFilename,
       metadata: metadataPatch,
     });
   } catch (err) {
     console.error(`[DownloadCompletion] 完成落库失败 task=${payload.taskId}:`, err);
   }
 
-  const reportedFilename =
-    typeof payload.filename === 'string' && payload.filename.trim() !== ''
-      ? payload.filename
-      : undefined;
-  const actualFilename = reportedFilename ?? completed?.filename ?? 'unknown';
+  const resolvedFilename = actualFilename ?? completed?.filename ?? 'unknown';
 
   if (!completed) {
     // 状态写整体失败时仍尽力保证「下载记录文件名 = 磁盘文件名」
     await downloadService
-      .updateDownloadFilenameInternal(payload.taskId, actualFilename)
+      .updateDownloadFilenameInternal(payload.taskId, resolvedFilename)
       .catch((err: unknown) => {
         console.error(`[DownloadCompletion] 兜底写 filename 失败 task=${payload.taskId}:`, err);
       });
@@ -81,12 +90,12 @@ export async function completeDownloadAndRegister(
     .registerDownloadFile({
       userId: payload.userId,
       downloadId: payload.taskId,
-      filename: actualFilename,
+      filename: resolvedFilename,
       size: BigInt(Math.max(0, Math.trunc(size))),
     })
     .catch((err: unknown) => {
       console.error(`[DownloadCompletion] 登记 files 行失败 task=${payload.taskId}:`, err);
     });
 
-  return { filename: actualFilename, persisted: completed !== null };
+  return { filename: resolvedFilename, persisted: completed !== null };
 }

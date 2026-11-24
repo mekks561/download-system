@@ -107,7 +107,9 @@ export class HttpEngine extends BaseEngine {
       renameSync(partPath, finalPath);
       const size = statSync(finalPath).size;
 
-      this.emit('complete', { filename: finalName, path: finalPath, size });
+      // filename 必须是改名后真实落盘名的 basename，与 path 保持一致；
+      // 否则重名自动改名（a (1).ext）时下游写库/登记仍拿到原始名。
+      this.emit('complete', { filename: basename(finalPath), path: finalPath, size });
     } catch (err: any) {
       const currentIntent = this.intent as string;
       if (currentIntent === 'pause') {

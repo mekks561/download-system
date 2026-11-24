@@ -95,11 +95,13 @@ export async function start(id: number, userId: number): Promise<void> {
   });
 
   const handleComplete = async (c: EngineEvents['complete'][0]) => {
-    emitDownloadComplete(userId, id, c.filename);
+    // 引擎重名改名的最终结果以落盘路径 basename 为准，保证记录与磁盘一致
+    const actualFilename = c.path ? basename(c.path) : c.filename;
+    emitDownloadComplete(userId, id, actualFilename);
     void pluginHost.broadcast('DOWNLOAD_COMPLETE', {
       taskId: id.toString(),
       url: row.url,
-      filename: c.filename,
+      filename: actualFilename,
       userId,
       path: c.path,
     });
@@ -110,7 +112,7 @@ export async function start(id: number, userId: number): Promise<void> {
         status: 'completed',
         progress: 100,
         // 重名时引擎会自动改名，记录必须跟随真实落盘名
-        filename: c.filename,
+        filename: actualFilename,
         downloadedBytes: BigInt(c.size),
         totalBytes: BigInt(c.size),
         speed: BigInt(0),
@@ -121,7 +123,7 @@ export async function start(id: number, userId: number): Promise<void> {
 
     await recordDownloadActivity({
       userId,
-      filename: c.filename,
+      filename: actualFilename,
       status: 'completed',
       size: c.size,
     });
@@ -130,7 +132,7 @@ export async function start(id: number, userId: number): Promise<void> {
     await registerDownloadFile({
       userId,
       downloadId: id,
-      filename: c.filename,
+      filename: actualFilename,
       size: BigInt(Math.max(0, c.size)),
     }).catch((err: unknown) => {
       console.error(`[DownloadEngine] 登记 files 行失败 task=${id}:`, err);

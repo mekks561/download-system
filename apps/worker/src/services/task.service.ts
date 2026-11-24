@@ -1,7 +1,7 @@
 import { Redis } from 'ioredis';
 import { REDIS_CHANNELS, TaskUpdatePayload, TaskControlPayload, TaskDispatchPayload } from '@dm/shared';
 import { HttpEngine, BaseEngine, BT_DISABLED_MESSAGE, partSizeFor } from '@dm/engine';
-import { resolve, join } from 'node:path';
+import { basename, resolve, join } from 'node:path';
 import { WorkerPluginHost } from '../plugins/WorkerPluginHost.js';
 import { transferFileFromUrl } from './file-transfer.js';
 import { purgeDownloadFiles } from './file-purge.js';
@@ -112,8 +112,9 @@ export class TaskService {
       if (!isCurrent()) return;
       // 引擎遇到同名文件会自动改名，必须上报实际文件名与绝对路径，
       // 否则下载记录与物理落点会长期不一致（流式下载/删除都会找错文件）。
-      const actualName = c.filename || payload.filename || 'unknown';
-      const fullPath = c.path || join(this.downloadRoot, actualName);
+      // 实际文件名以落盘完整路径的 basename 为准，不依赖引擎 filename 字段语义。
+      const fullPath = c.path || join(this.downloadRoot, c.filename || payload.filename || 'unknown');
+      const actualName = basename(fullPath);
       this.reportProgress(
         payload.taskId,
         'completed',
