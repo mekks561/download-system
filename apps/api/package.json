@@ -16,6 +16,7 @@
     "prisma:seed": "ts-node prisma/seed.ts",
     "db:seed:gm": "tsx scripts/seed-gm.ts",
     "db:reset": "tsx scripts/db-reset.ts",
+    "db:migrate:recover": "tsx scripts/migrate-recover.ts",
     "db:export": "tsx scripts/db-export.ts",
     "db:import": "tsx scripts/db-import.ts",
     "gen:openapi": "tsx scripts/gen-openapi.ts",
