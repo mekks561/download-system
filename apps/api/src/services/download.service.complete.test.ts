@@ -7,10 +7,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  * api 侧必须与 status 一起写进 downloads 表，否则 progress / total_bytes /
  * completed_at 会一直是默认值。
  */
-const { downloadUpdate } = vi.hoisted(() => ({ downloadUpdate: vi.fn() }));
+const { downloadUpdate, downloadFindUnique } = vi.hoisted(() => ({
+  downloadUpdate: vi.fn(),
+  downloadFindUnique: vi.fn(),
+}));
 
 vi.mock('../config/prisma', () => ({
-  prisma: { download: { update: downloadUpdate } },
+  prisma: { download: { update: downloadUpdate, findUnique: downloadFindUnique } },
 }));
 
 import { completeDownloadInternal } from './download.service.js';
@@ -40,6 +43,8 @@ function lastData(): Record<string, unknown> {
 describe('completeDownloadInternal', () => {
   beforeEach(() => {
     downloadUpdate.mockReset();
+    downloadFindUnique.mockReset();
+    downloadFindUnique.mockResolvedValue({ metadata: { workerId: 'w1', fullPath: '/old/path' } });
     downloadUpdate.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       ...baseRow,
       ...data,
@@ -91,5 +96,20 @@ describe('completeDownloadInternal', () => {
   it('负数字节数不被接受', async () => {
     await completeDownloadInternal(7, { downloadedBytes: '-1' });
     expect(lastData().downloadedBytes).toBeUndefined();
+  });
+
+  it('状态与 metadata 合并为单次 update，并回写真实文件名', async () => {
+    await completeDownloadInternal(7, {
+      filename: 'a (1).zip',
+      totalBytes: '10',
+      metadata: { fullPath: '/new/path/a (1).zip' },
+    });
+
+    expect(downloadFindUnique).toHaveBeenCalledTimes(1);
+    expect(downloadUpdate).toHaveBeenCalledTimes(1);
+
+    const data = lastData();
+    expect(data.filename).toBe('a (1).zip');
+    expect(data.metadata).toEqual({ workerId: 'w1', fullPath: '/new/path/a (1).zip' });
   });
 });

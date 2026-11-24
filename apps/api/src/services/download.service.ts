@@ -3,7 +3,7 @@ import { AppError } from '../utils/errors.js';
 import { serializeDownload } from '../utils/serialize.js';
 import { DownloadStatus } from '@dm/shared';
 import type { DownloadCreate, DownloadUpdate } from '@dm/shared';
-import type { downloads_status, Prisma } from '@prisma/client';
+import { Prisma, type downloads_status } from '@prisma/client';
 
 export async function getUserStorageUsage(userId: number): Promise<bigint> {
   const result = await prisma.download.aggregate({
@@ -89,13 +89,51 @@ export async function updateDownloadStatusInternal(
 }
 
 /**
+ * 判断是否为可重试的瞬时写冲突。
+ * MariaDB 在 REPEATABLE READ 下并发更新同一行会抛 1020（Record has changed
+ * since last read），Prisma 也可能以 P2034 / 死锁 / 锁等待超时形式暴露。
+ */
+function isTransientWriteConflict(err: unknown): boolean {
+  if (err instanceof Prisma.PrismaClientKnownRequestError) {
+    if (err.code === 'P2034' || err.code === 'P2028') return true;
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return /record has changed since last read|\(1020\)|deadlock|\(1213\)|lock wait timeout|\(1205\)/i.test(message);
+}
+
+/** 对瞬时写冲突做有限重试；其他错误立即抛出 */
+async function withTransientRetry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastError = err;
+      if (!isTransientWriteConflict(err) || attempt === attempts - 1) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+  throw lastError;
+}
+
+/**
  * 完成落库：worker 上报的完成负载里带字节数，必须与 status 一起写入，
  * 否则 progress / total_bytes / completed_at 会一直是默认值。
  * 解析失败的字节数不写入（保留原值），避免把未知大小误记成 0。
+ *
+ * 状态、字节数、文件名与 metadata（如 fullPath）合并为**单次 update**：
+ * 此前拆成两个并发 update 写同一行，在 MariaDB 上会触发 1020 并连带
+ * 跳过 files 登记。
  */
 export async function completeDownloadInternal(
   id: number,
-  data: { downloadedBytes?: string; totalBytes?: string; progress?: number; filename?: string },
+  data: {
+    downloadedBytes?: string;
+    totalBytes?: string;
+    progress?: number;
+    filename?: string;
+    metadata?: Record<string, unknown>;
+  },
 ) {
   const parseBytes = (value: string | undefined): bigint | undefined => {
     if (value === undefined || value.trim() === '') return undefined;
@@ -118,34 +156,59 @@ export async function completeDownloadInternal(
     ? data.filename
     : undefined;
 
-  const row = await prisma.download.update({
-    where: { id },
-    data: {
-      status: 'completed',
-      progress,
-      downloadedBytes: parseBytes(data.downloadedBytes),
-      totalBytes: parseBytes(data.totalBytes),
-      filename: actualFilename,
-      completedAt: new Date(),
-    },
+  return withTransientRetry(async () => {
+    const metadataPatch = data.metadata && Object.keys(data.metadata).length > 0
+      ? data.metadata
+      : undefined;
+
+    // metadata 需要合并而不是覆盖；读取与单次写入放在同一重试单元里，
+    // 冲突时重新读取最新 metadata 再合并。
+    const currentMetadata = metadataPatch
+      ? ((await prisma.download.findUnique({ where: { id } }))?.metadata as Record<string, unknown> | null) ?? {}
+      : undefined;
+
+    const row = await prisma.download.update({
+      where: { id },
+      data: {
+        status: 'completed',
+        progress,
+        downloadedBytes: parseBytes(data.downloadedBytes),
+        totalBytes: parseBytes(data.totalBytes),
+        filename: actualFilename,
+        completedAt: new Date(),
+        metadata: metadataPatch
+          ? ({ ...currentMetadata, ...metadataPatch } as Prisma.InputJsonObject)
+          : undefined,
+      },
+    });
+    return serializeDownload(row);
   });
-  return serializeDownload(row);
+}
+
+/** 仅修复文件名（完成写整体失败时的兜底），同样对瞬时冲突重试 */
+export async function updateDownloadFilenameInternal(id: number, filename: string) {
+  return withTransientRetry(async () => {
+    const row = await prisma.download.update({ where: { id }, data: { filename } });
+    return serializeDownload(row);
+  });
 }
 
 export async function updateDownloadMetadataInternal(
   id: number,
   metadata: Record<string, unknown>,
 ) {
-  const existing = await prisma.download.findUnique({ where: { id } });
-  const currentMetadata = (existing?.metadata as Record<string, unknown> | null) ?? {};
+  return withTransientRetry(async () => {
+    const existing = await prisma.download.findUnique({ where: { id } });
+    const currentMetadata = (existing?.metadata as Record<string, unknown> | null) ?? {};
 
-  const row = await prisma.download.update({
-    where: { id },
-    data: {
-      metadata: { ...currentMetadata, ...metadata } as Prisma.InputJsonObject
-    },
+    const row = await prisma.download.update({
+      where: { id },
+      data: {
+        metadata: { ...currentMetadata, ...metadata } as Prisma.InputJsonObject
+      },
+    });
+    return serializeDownload(row);
   });
-  return serializeDownload(row);
 }
 
 export async function updateDownload(id: number, userId: number, input: DownloadUpdate) {

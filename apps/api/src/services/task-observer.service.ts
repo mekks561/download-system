@@ -2,7 +2,7 @@ import { redisSub } from '../config/redis.js';
 import { REDIS_CHANNELS, TaskUpdatePayload } from '@dm/shared';
 import { emitDownloadProgress, emitDownloadComplete, emitDownloadFailed, emitSystemLog } from '../config/socket.js';
 import * as downloadService from './download.service.js';
-import * as fileService from './file.service.js';
+import * as completionService from './download-completion.service.js';
 import * as aiService from './ai.service.js';
 import { pluginHost } from '../config/plugin-host.js';
 import { autoHealing } from './auto-healing.service.js';
@@ -98,9 +98,9 @@ export class TaskObserverService {
       void pluginHost.broadcast('DOWNLOAD_COMPLETE', {
         taskId: update.taskId.toString(),
         url: download.url,
-        filename: download.filename || 'unknown',
+        filename: update.filename || download.filename || 'unknown',
         userId,
-        path: download.filename, // 这里的路径可能需要 Worker 信息，暂时用文件名
+        path: update.fullPath || download.filename,
         workerId: update.workerId
       });
     } else if (update.status === 'error') {
@@ -115,45 +115,28 @@ export class TaskObserverService {
     // 2. 实时推送与数据库更新
     if (update.status === 'completed') {
       emitDownloadComplete(userId, update.taskId, update.filename || download.filename || 'unknown');
-      
-      const metadataUpdate: Record<string, unknown> = {};
-      if (update.fullPath) {
-        metadataUpdate.fullPath = update.fullPath;
-      }
-      
-      const [completedDownload] = await Promise.all([
-        downloadService.completeDownloadInternal(update.taskId, {
-          downloadedBytes: update.downloadedBytes,
-          totalBytes: update.totalBytes,
-          progress: update.progress,
-          filename: update.filename,
-        }),
-        Object.keys(metadataUpdate).length > 0 
-          ? downloadService.updateDownloadMetadataInternal(update.taskId, metadataUpdate)
-          : Promise.resolve()
-      ]);
 
-      // 完成即登记 files 行（幂等）；失败只记录，不回滚已完成状态
-      await fileService
-        .registerDownloadFile({
-          userId,
-          downloadId: update.taskId,
-          filename: completedDownload.filename || 'unknown',
-          size: BigInt(Math.max(0, Math.trunc(completedDownload.totalBytes))),
-        })
-        .catch((err: unknown) => {
-          console.error(`[TaskObserver] 登记 files 行失败 task=${update.taskId}:`, err);
-        });
-      
+      // 完成落库与 files 登记统一收口：单次写入避免 MariaDB 1020，
+      // 且登记不会被写入异常连带跳过
+      const completion = await completionService.completeDownloadAndRegister({
+        taskId: update.taskId,
+        userId,
+        downloadedBytes: update.downloadedBytes,
+        totalBytes: update.totalBytes,
+        progress: update.progress,
+        filename: update.filename,
+        fullPath: update.fullPath,
+      });
+
       // 3. 异步增强处理 (向量嵌入 + AI 分类)
       void (async () => {
         try {
-          const textToEmbed = `${download.filename} ${download.url}`;
+          const textToEmbed = `${completion.filename} ${download.url}`;
           
           // 并行执行 AI 任务以提升效率
           const [embedding, classification] = await Promise.all([
             aiService.generateEmbedding(textToEmbed),
-            aiService.classifyFile(download.filename || 'unknown', download.url)
+            aiService.classifyFile(completion.filename, download.url)
           ]);
 
           const metadataUpdate: Record<string, unknown> = {};
