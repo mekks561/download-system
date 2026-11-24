@@ -1,0 +1,5 @@
+# 容器 / Linux 内直接执行的脚本必须使用 LF。
+# 本地 core.autocrlf=true 时，git archive 会按工作区转换产出 CRLF，
+# 进镜像后 shebang 会变成 "#!/bin/sh\r"，exec 报 not found。
+*.sh text eol=lf
+*.bash text eol=lf
