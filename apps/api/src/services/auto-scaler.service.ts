@@ -44,6 +44,18 @@ export class AutoScalerService {
         clearInterval(this.balancingInterval);
         this.balancingInterval = null;
       }
+      if (clusterController.isContainerScalingEnabled()) {
+        void clusterController
+          .reclaimIdleAutoWorkers()
+          .then((removed) => {
+            if (removed > 0) {
+              console.log(`[AutoScaler] 已关闭自动模式，回收 ${removed} 个空闲自动 Worker`);
+            }
+          })
+          .catch((error) => {
+            console.warn('[AutoScaler] 关闭自动模式时回收空闲 Worker 失败:', error);
+          });
+      }
     }
   }
 
@@ -66,17 +78,19 @@ export class AutoScalerService {
       if (action === 'scale_up' && currentCount < targetWorkerCount) {
         const diff = targetWorkerCount - currentCount;
         console.log(`[AutoScaler] AI 建议扩容 ${diff} 个节点。原因: ${reason}`);
-        for (let i = 0; i < Math.min(diff, 3); i++) { // 单次最多扩容 3 个
-          clusterController.scaleUp();
-        }
-        await this.logAutonomousAction('scale_up', `自动扩容 ${diff} 个节点以应对流量高峰`);
+        const { up } = await clusterController.reconcile(targetWorkerCount, currentCount);
+        await this.logAutonomousAction(
+          'scale_up',
+          `自动扩容 ${up}/${diff} 个节点以应对流量高峰${up < diff ? '（单轮上限或 Docker 扩容未生效）' : ''}`,
+        );
       } else if (action === 'scale_down' && currentCount > targetWorkerCount) {
         const diff = currentCount - targetWorkerCount;
         console.log(`[AutoScaler] AI 建议缩容 ${diff} 个节点。原因: ${reason}`);
-        for (let i = 0; i < diff; i++) {
-          await clusterController.scaleDown();
-        }
-        await this.logAutonomousAction('scale_down', `自动缩容 ${diff} 个节点以优化资源利用率`);
+        const { down } = await clusterController.reconcile(targetWorkerCount, currentCount);
+        await this.logAutonomousAction(
+          'scale_down',
+          `自动缩容 ${down}/${diff} 个节点以优化资源利用率${down < diff ? '（无空闲节点或单轮上限）' : ''}`,
+        );
       } else {
         console.log('[AutoScaler] 集群状态健康，无需调整');
       }

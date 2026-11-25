@@ -85,6 +85,26 @@
 pnpm build
 ```
 
+### 容器级自动伸缩（可选）
+
+`ENABLE_AUTO_SCALER=true` 后，api 会按 AI 预测的期望副本数，通过 Docker Engine API 创建 / 回收 worker 容器（只管理带 `dm.managed-by=dm-api` 标签的容器）：
+
+```bash
+# .env：启用伸缩并配置下载目录（二选一）
+DM_DOCKER_SCALING=true
+DM_WORKER_DOWNLOAD_BIND=/volume1/docker/download-manager/data/downloads:/app/data/downloads
+# 或 DM_WORKER_DOWNLOAD_VOLUME=<api 与 worker 共享的命名卷>
+
+docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
+```
+
+四个边界：
+
+- **权限**：api 不挂载 `docker.sock`。叠加文件启动 `docker-socket-proxy`，只读持有 socket，仅放行 `/containers` 的 GET/POST/DELETE；images/networks/volumes/exec/secrets 全部拒绝。代理只加入 internal 网络 `dm-scale`，仅 api 可访问，web/worker 无法直达。残余风险：能调用 create 仍可指定任意 HostConfig，因此 api 应按特权组件对待；未启用代理时直连 socket 的降级路径只建议本机调试。
+- **下载目录**：支持宿主绝对路径 bind 或预先存在的命名卷（api 与 worker 同时挂载）。该能力只作用于当前 Docker daemon（单机）；多主机场景 Docker API 无法保证卷共享，应改用 Kubernetes / Swarm，由编排层调度并挂载共享存储。
+- **插件目录**：默认不挂载，worker 使用容器内可写目录，上线后由 Master 通过 `worker_online` 推送现有插件；如需跨重建缓存，可配置 `DM_WORKER_PLUGINS_BIND` 或 `DM_WORKER_PLUGINS_VOLUME`。
+- **归属与回收**：容器带 `dm.managed-by=dm-api` / `dm.worker-id` 标签，api 重启后按标签重新接管，不依赖内存状态；每次伸缩前清理已退出或长期停留在 `created` 的残留容器；关闭自动模式时回收空闲自动 Worker，忙碌节点等任务结束后再处理。单轮扩容 ≤3、缩容 ≤5。
+
 ### 运行测试
 
 ```bash

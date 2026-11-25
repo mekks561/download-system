@@ -1,0 +1,53 @@
+# 容器级自动伸缩叠加文件（可选）。
+# 启用方式：
+#   docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
+# 前置条件：
+#   .env 设置 DM_DOCKER_SCALING=true，并配置下载目录挂载（二选一）：
+#     DM_WORKER_DOWNLOAD_BIND=<宿主绝对路径>:/app/data/downloads
+#     DM_WORKER_DOWNLOAD_VOLUME=<api 与 worker 共享的命名卷>
+#
+# 权限边界：api 不直接挂载 docker.sock。docker-proxy 只读持有 socket，仅放行
+# /containers 的 GET/POST/DELETE；images、networks、volumes、exec、secrets 等全部拒绝。
+# 代理只加入 internal 网络 dm-scale，且仅 api 可访问，web/worker 无法直达。
+# 残余风险：能调用 create 仍可指定任意 HostConfig，因此 api 必须按特权组件对待。
+# 该功能只作用于当前 Docker daemon（单机）；多主机请改用 Kubernetes / Swarm，
+# 由编排层负责调度与共享存储。
+services:
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:0.2.0
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      POST: "1"
+      DELETE: "1"
+      IMAGES: "0"
+      NETWORKS: "0"
+      VOLUMES: "0"
+      EXEC: "0"
+      BUILD: "0"
+      COMMIT: "0"
+      SYSTEM: "0"
+      AUTH: "0"
+      SECRETS: "0"
+      CONFIGS: "0"
+      SWARM: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - dm-scale
+
+  api:
+    environment:
+      DM_DOCKER_SCALING: "true"
+      DM_DOCKER_HOST: http://docker-proxy:2375
+    networks:
+      - dm-net
+      - dm-scale
+    depends_on:
+      docker-proxy:
+        condition: service_started
+
+networks:
+  dm-scale:
+    internal: true
+

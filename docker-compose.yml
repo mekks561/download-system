@@ -86,6 +86,20 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL}
       OPENAI_MODEL: ${OPENAI_MODEL}
       ENABLE_AUTO_SCALER: ${ENABLE_AUTO_SCALER}
+      # 容器级自动伸缩（可选）：api 通过 Docker Engine API 创建 / 回收 worker 容器。
+      # 推荐叠加 docker-compose.scale.yml：api 不直接持有 docker.sock，改由只读代理放行 /containers。
+      DM_DOCKER_SCALING: ${DM_DOCKER_SCALING:-false}
+      DM_DOCKER_HOST: ${DM_DOCKER_HOST:-}
+      DM_DOCKER_SOCKET: ${DM_DOCKER_SOCKET:-/var/run/docker.sock}
+      DM_WORKER_IMAGE: ${DM_WORKER_IMAGE:-dm-worker:latest}
+      DM_WORKER_NETWORK: ${DM_WORKER_NETWORK:-download-manager_dm-net}
+      DM_WORKER_MAX_REPLICAS: ${DM_WORKER_MAX_REPLICAS:-10}
+      # 下载目录二选一：宿主绝对路径 bind，或 api 与 worker 共享的命名卷。
+      DM_WORKER_DOWNLOAD_BIND: ${DM_WORKER_DOWNLOAD_BIND:-}
+      DM_WORKER_DOWNLOAD_VOLUME: ${DM_WORKER_DOWNLOAD_VOLUME:-}
+      # 插件目录默认不挂载，Worker 上线后由 Master 推送；如需跨重建缓存可显式配置。
+      DM_WORKER_PLUGINS_BIND: ${DM_WORKER_PLUGINS_BIND:-}
+      DM_WORKER_PLUGINS_VOLUME: ${DM_WORKER_PLUGINS_VOLUME:-}
       CORS_ORIGIN: ${CORS_ORIGIN}
     ports:
       - '${API_PORT}:5001'
