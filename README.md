@@ -24,12 +24,16 @@
 - **桌面端增强** - 系统托盘动态进度、原生系统通知、全局快捷键支持。
 - **文件穿梭** - 原生目录选择器支持，支持在资源管理器中直接定位已完成文件。
 
+## 📦 当前版本能力边界
+
+- **下载协议**：仅支持 HTTP / HTTPS 直链（含断点续传）。**BT / 磁力链接 / .torrent 种子在本版本不支持**：入口已下线，`/api/downloads/parse` 与建任务返回 `400 BT_DISABLED`，worker 对遗留 BT 任务直接回报错误。恢复需改用 debian-slim 基础镜像或补齐 musl 工具链，已列入路线图，不在 v3.3.0 交付范围内。
+
 ## 🛠️ 技术栈
 
 这是一个基于 **pnpm workspaces monorepo** 的全栈项目。
 
 - **Master (API)**: Node.js, Express, Prisma, MySQL, Redis, Socket.IO, OpenAI API
-- **Worker**: Node.js, FFmpeg, @dm/engine (HTTP/BT/Magnet)
+- **Worker**: Node.js, FFmpeg, @dm/engine (HTTP)
 - **Frontend**: React 19, Tailwind CSS 4, shadcn/ui, Zustand
 - **Desktop**: Electron 32, IPC Bridge, Global Shortcuts
 - **Shared**: Zod-based contract, shared schemas
@@ -106,7 +110,7 @@ download-manager/
 │   ├── desktop/              # Electron 桌面客户端
 │   └── gm-admin/             # 资源治理/监控后台
 ├── packages/
-│   ├── engine/               # 下载引擎核心 (HTTP/BT)
+│   ├── engine/               # 下载引擎核心 (HTTP)
 │   ├── shared/               # 跨端共享通讯协议
 │   └── plugin-sdk/           # 插件开发 SDK
 ├── docker-compose.yml        # 基础服务 (MySQL, Redis)

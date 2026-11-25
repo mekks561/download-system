@@ -383,7 +383,7 @@ const Downloads: React.FC = () => {
           />
           {showBtNotice && (
             <p className="text-xs text-destructive">
-              BT 下载（磁力链接 / 种子文件）当前版本暂不可用，请使用 HTTP/HTTPS 直链。
+              BT 下载（磁力链接 / 种子文件）在当前版本不支持，请使用 HTTP/HTTPS 直链。
             </p>
           )}
         </div>
