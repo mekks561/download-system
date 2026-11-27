@@ -8,6 +8,8 @@
 
 > **引用约定**：本文引用的仓库路径中，标注「（本迭代新增）」者随 S4 实现任务（plan Task 9-12）落地，撰写时可能尚不存在；未标注者均为仓库中已存在的文件。目录树/架构图中的 `packages/plugin-sdk/`、`apps/api/src/plugins/`、`plugins/`（含 `installed.json`）整体同属本迭代新增。
 
+> **历史 RFC**：本文描述 v3.1.0 时点的设计与规划；文中「v3.2.0+」为当时的未来版本标注，现统一改为「后续版本（未排期）」，不代表当前 3.2.0 已交付。
+
 ## 1. 背景
 
 Download Manager v3.0.0 完成了 pnpm monorepo 化（`apps/api` + `apps/web` + `apps/gm-admin` + `packages/shared`），但系统能力是封闭的：新增下载协议、下载完成后的自定义动作、界面扩展都只能通过修改主仓库代码实现。v3.1.0 引入插件系统，目标是让第三方扩展可以在**不修改宿主代码**的前提下接入三类能力，同时不破坏 v3.0.0 的 API 契约（信封 `{ success, data | error, timestamp }`，见 `packages/shared/src/schemas/api.ts`）。
@@ -22,11 +24,11 @@ Download Manager v3.0.0 完成了 pnpm monorepo 化（`apps/api` + `apps/web` + 
 - 交付可运行的 MVP 参考插件 `plugins/hello-world`（本迭代新增）：注册一个菜单项 + 监听下载完成事件。
 - 提供插件市场 API 骨架（静态注册表，详见 `05-marketplace.md`）。
 
-### 2.2 非目标（推至 v3.2.0+）
+### 2.2 非目标（后续版本，未排期）
 
 - 插件市场前端页面（v3.1.0 仅 API 骨架与静态注册表）。
 - 远程注册表下载、签名验证、插件评分、依赖解析。
-- 除 hello-world 外的任何真实下载协议适配器（magnet/FTP/ytdlp 等）。
+- 除 hello-world 外的任何真实下载协议适配器（FTP/ytdlp 等；magnet 适配器需先恢复 BT 能力，当前版本不可用）。
 - Electron 桌面宿主集成：设计文档将 `apps/desktop` 列为规划中的部署形态，但当前仓库尚未包含该应用；v3.1.0 的插件宿主就是 `apps/api` 的 Node.js 进程。
 
 ## 3. 技术栈基线（与仓库现实对齐）
@@ -40,7 +42,7 @@ Download Manager v3.0.0 完成了 pnpm monorepo 化（`apps/api` + `apps/web` + 
 | 后端 | Express 4 + Prisma 6 + zod 4，端口 **5001** | `apps/api/package.json`、`apps/api/src/server.ts` |
 | 前端 | React 19 + Vite 8，dev 端口 **3000** | `apps/web/package.json`、`apps/web/vite.config.ts` |
 | GM 后台 | React 19，dev 端口 **3100** | `apps/gm-admin/vite.config.ts` |
-| 数据库 | MySQL 8.0（Prisma ORM） | `README.md`、`docker-compose.yml` |
+| 数据库 | MariaDB lts（MySQL 兼容，Prisma ORM） | `docker-compose.yml`、`.env.example` |
 
 ## 4. 三类插件
 
@@ -48,7 +50,7 @@ Download Manager v3.0.0 完成了 pnpm monorepo 化（`apps/api` + `apps/web` + 
 
 ### 4.1 下载协议适配器（`type: 'download-adapter'`）
 
-实现 `DownloadAdapter` 接口，为宿主新增一种下载协议（magnet、FTP、ytdlp 等）。运行在 worker_threads 沙箱中，每个下载任务是由适配器管理的长生命周期对象。
+实现 `DownloadAdapter` 接口，为宿主新增一种下载协议（FTP、ytdlp 等；magnet 需先恢复 BT 能力，当前版本不可用）。运行在 worker_threads 沙箱中，每个下载任务是由适配器管理的长生命周期对象。
 
 ```typescript
 // packages/plugin-sdk/src/types.ts（本迭代新增）
@@ -118,7 +120,7 @@ download-manager/
 │  apps/web（React 19，dev :3000）                            │
 │   └─ 渲染插件注册的菜单/页面/Widget（UI 贡献）              │
 │                                                            │
-│  MySQL 8.0（Prisma）                                       │
+│  MariaDB lts（MySQL 兼容，Prisma）                          │
 └────────────────────────────────────────────────────────────┘
 ```
 
@@ -147,7 +149,7 @@ download-manager/
 ## 9. 开放问题
 
 1. **Electron 桌面宿主**：设计文档规划的 `apps/desktop` 尚未落地；落地后 PluginHost 的驻留进程（主进程 vs API 子进程）需要重新评估，原则上不改动本架构的模块边界。
-2. **UI 插件的组件分发**：`registerPage/registerWidget` 需要把 React 组件从插件包送进主界面进程，组件代码的打包格式（ESM bundle？）与 CSP 策略待定，v3.2.0 随市场前端一并设计。
+2. **UI 插件的组件分发**：`registerPage/registerWidget` 需要把 React 组件从插件包送进主界面进程，组件代码的打包格式（ESM bundle？）与 CSP 策略待定，随市场前端在后续版本一并设计。
 3. **插件间通信**：当前禁止 Worker 直连，必须经 `ctx.host.emit` 由宿主中转；是否需要正式的插件间依赖声明（plugin A requires plugin B）留待市场迭代。
 4. **SDK 版本兼容策略**：`SDK_VERSION` 与宿主版本的兼容矩阵（semver 范围还是精确匹配）尚未定义。
 
@@ -160,4 +162,4 @@ download-manager/
 - `plugins/hello-world`：`type: 'ui'`，注册「Say Hello」菜单项，监听 `download:complete`。
 - 市场 API 骨架：静态注册表 + 本地 install（见 `05-marketplace.md`）。
 
-**未来迭代（v3.2.0+）**：市场前端、远程注册表与签名验证、真实下载协议适配器、运行时权限动态申请、Electron 宿主集成。
+**未来迭代（后续版本，未排期）**：市场前端、远程注册表与签名验证、真实下载协议适配器、运行时权限动态申请、Electron 宿主集成。

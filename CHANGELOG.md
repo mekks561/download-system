@@ -2,7 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
-## [3.5.0] - 2026-10-14
+## [Unreleased]
+
+> 当前仓库版本为 3.2.0；本节记录 v3.2.0 之后的未发版变更，发布时再确定版本号。
+
+### 🧪 测试基线
+- **worker / engine / 核心服务**：补齐 vitest 测试基线，新增 cluster-controller、file-archive、storage-balancer、file-transfer、torrent-engine 用例，共 29 个（`2faa194d`）。
 
 ### 🚀 工业化 2.0 (重大架构与 AI 演进)
 - **🤖 AI 驱动的核心能力**
@@ -10,7 +15,7 @@ All notable changes to this project will be documented in this file.
   - **智能资源治理**: 实现冷热数据自动识别，支持低频大文件一键归档与按需还原。
   - **插件安全审计**: AI 自动扫描上传插件的代码风险，拦截高风险恶意脚本。
   - **下载错误自愈 (Auto-healing)**: AI 诊断 403/404 等下载错误并自动执行修复逻辑。
-  - **流量预测与伸缩**: AI 预测流量峰值并生成无人值守的扩缩容/存储均衡建议日志。
+  - **流量预测与伸缩**: AI 预测流量峰值，并通过 Docker Engine API 实际创建 / 回收 worker 容器（`DM_DOCKER_SCALING`，单 Docker 宿主，socket 经 docker-socket-proxy 代理）。
 - **🌐 分布式高可用架构**
   - **Master-Worker 集群**: 节点自动发现、心跳监控及地域感知 (Geo-aware) 调度。
   - **故障自愈 (Failover)**: 节点离线时任务秒级重调度，确保存量下载不中断。
@@ -23,7 +28,7 @@ All notable changes to this project will be documented in this file.
   - **沙箱隔离**: 强化 Worker 侧线程级沙箱，严格限制内存与 CPU 配额。
 
 ### 核心解耦
-- **@dm/engine**: 提取独立下载核心包，支持事件驱动的 HTTP/BT 下载。
+- **@dm/engine**: 提取独立下载核心包，支持事件驱动的 HTTP/HTTPS 下载；BT / 磁力 / .torrent 自 3.2.x 起正式不支持。
 - **TaskObserver**: 基于 Redis 订阅的全局任务状态同步机制。
 
 ## [3.2.0] - 2026-10-13

@@ -105,7 +105,6 @@ extension/
 - 音视频: `.mp3`, `.mp4`, `.avi`, `.mkv`, `.mov`, `.flv`, `.wmv`
 - 图片: `.jpg`, `.jpeg`, `.png`, `.gif`, `.bmp`, `.svg`
 - 光盘镜像: `.iso`, `.img`, `.bin`
-- 种子文件: `.torrent`
 - 电子书: `.epub`, `.mobi`, `.azw`
 - 数据文件: `.json`, `.xml`, `.csv`, `.txt`
 - 包管理器: `.deb`, `.rpm`, `.pkg`, `.sh`, `.bat`
@@ -115,6 +114,7 @@ extension/
 - 扩展仅在本地开发环境使用，连接地址为 http://localhost:5001 和 http://localhost:3000
 - 请确保后端服务已启动并运行正常
 - API Token 需要定期更新，过期后需要重新登录
+- BT / 磁力 / `.torrent` 种子不受支持，提交到主站会被 `400 BT_DISABLED` 拒绝
 - 建议在开发完成后，在生产环境中修改为正式域名
 
 ## 许可证

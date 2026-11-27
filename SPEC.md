@@ -3,29 +3,31 @@
 ## 项目概述
 
 **项目名称**: Download Manager
-**当前版本**: 3.5.0 (Industrialization 2.0)
+**当前版本**: 3.2.0 (Industrialization 2.0)
 **技术栈**: pnpm workspaces monorepo (Master-Worker Distributed Architecture)
 
 ### 技术栈
 - **架构模式**：Master-Worker 分布式架构。Master 负责调度、AI 决策与插件同步；Worker 负责物理下载、资源处理与沙箱执行。
-- **项目结构**：pnpm workspaces monorepo（apps/api + apps/worker + apps/web + apps/gm-admin + apps/desktop + packages/shared + packages/plugin-sdk）
-- **后端 (Master)**：TypeScript + Express 4 + Prisma 6 + MySQL 8 + Redis 7 + Zod 4
+- **项目结构**：pnpm workspaces monorepo（apps/api + apps/worker + apps/web + apps/gm-admin + apps/desktop + packages/engine + packages/shared + packages/plugin-sdk）
+- **后端 (Master)**：TypeScript + Express 4 + Prisma 6 + MariaDB lts（MySQL 兼容） + Redis 7 + Zod 4
 - **下载节点 (Worker)**：轻量级 Node.js 运行时 + @dm/engine + FFmpeg
 - **前端**：React 19 + Vite 8 + TypeScript 6 + Zod 4（主站端口 3000，GM 后台端口 3100）
 - **桌面端**：Electron 32 + 原生 IPC 桥接 + 全局快捷键响应
 - **AI 引擎**：OpenAI (GPT-4o-mini / text-embedding-3-small)
 - **向量检索**：基于 Embedding 的向量语义搜索
 - **实时推送**：基于 Socket.IO + Redis Pub/Sub 的全链路通知
-- **测试**：Vitest 4 (全仓基线测试)
+- **测试**：Vitest 4（api / web / gm-admin / worker / engine / shared / plugin-sdk 均有 test 脚本；desktop 暂无 test script）
 
 ## 核心功能 (Industrialization 2.0)
+
+> **下载协议边界**：仅支持 HTTP / HTTPS 直链（含断点续传）。BT / 磁力链接 / .torrent 种子自 3.2.x 起正式不支持，相关建任务请求返回 `400 BT_DISABLED`。
 
 ### 1. 分布式高可用集群 (Cluster HA)
 - **多节点管理**：Worker 节点自动发现、心跳监控与健康检查。
 - **地域感知调度 (Geo-aware)**：AI 自动识别 URL 地域，就近调度至最佳 Worker。
 - **故障自愈 (Failover)**：Worker 离线时任务自动重调度至健康节点。
 - **存储均衡 (Balancing)**：跨节点大文件物理迁移，确保存储水位均衡。
-- **自动伸缩 (Auto-scaling)**：基于 AI 流量预测的无人值守扩缩容。
+- **自动伸缩 (Auto-scaling)**：基于 AI 流量预测，经 Docker Engine API 创建 / 回收 worker 容器（`DM_DOCKER_SCALING`）；仅管理 `dm.managed-by=dm-api` 标签容器，仅支持单 Docker 宿主，socket 经 docker-socket-proxy 代理。
 
 ### 2. AI 驱动的资源治理 (AI Governance)
 - **智能归档 (Archiving)**：冷热数据识别，低频大文件自动压缩归档与按需还原。
@@ -48,7 +50,7 @@
 
 ### 架构图 (Logic)
 ```
-[Desktop/Web] <--> [Master (API)] <--> [Redis/MySQL]
+[Desktop/Web] <--> [Master (API)] <--> [Redis/MariaDB]
                         |
             [AI Engine (OpenAI)]
                         |
@@ -143,7 +145,7 @@ download-manager/
 - **Prisma 索引**: 在 `userId`、`status`、`createdAt` 等高频查询字段建立数据库索引。
 - **异步解耦**: 下载任务由独立的 `DownloadEngine` 异步处理，并通过 Socket.IO 实时同步状态，避免阻塞 API 响应。
 
-## 🗄 数据库系统 (Prisma / MySQL)
+## 🗄 数据库系统 (Prisma / MariaDB)
 
 ### 核心数据模型
 - **User**: 用户账户与角色控制。
@@ -157,9 +159,9 @@ download-manager/
 
 ## 🛠 技术债 (Technical Debt)
 
-### 1. 🟡 桌面端缺失 (apps/desktop)
-- **现状**: 目录结构中预留但实际代码未落地。
-- **影响**: Web 端无法实现“原生目录选择器”和本地磁盘直接探测。
+### 1. 🟡 桌面端分发验证 (apps/desktop)
+- **现状**: Electron 外壳、托盘、IPC 与 api/db 子进程代码已落地；正式分发与内置 MariaDB 打包仍需收尾。
+- **影响**: 本地开发可用，生产分发链路尚未闭环。
 
 ### 2. 🟡 GM 管理后台上传功能
 - **现状**: 后端 Controller 已有雏形但前端界面未实现。
@@ -170,4 +172,4 @@ download-manager/
 
 ---
 
-**最后更新**: 2026-10-13
+**最后更新**: 2026-11-27

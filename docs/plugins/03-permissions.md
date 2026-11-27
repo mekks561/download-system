@@ -6,6 +6,8 @@
 - **上游依据**：spec §6.3（权限模型）；实现对应 plan Task 3（permissions.ts）与 Task 10（PluginHost 权限门控）
 - **系列文档**：`01-architecture.md` → `02-sandbox.md` → 03 权限（本篇）→ `04-lifecycle.md` → `05-marketplace.md`
 
+> **历史 RFC**：本文描述 v3.1.0 时点的设计与规划；文中「v3.2.0+」为当时的未来版本标注，现统一改为「后续版本（未排期）」，不代表当前 3.2.0 已交付。
+
 ## 1. 背景
 
 沙箱（`02-sandbox.md`）解决「插件崩了不拖垮宿主」，权限模型解决「插件能做什么」。设计原则：**安装时全量声明、用户显式授权、运行时按白名单强制**。插件未声明的能力一律不可用，不存在「先跑起来再要权限」的隐式提权路径。
@@ -88,7 +90,7 @@ registerMenu: (m) => {
 }
 ```
 
-`scopedFetch / scopedFs / scopedRequire / scopedSpawn` 的 Worker 侧注入属设计定稿、**未纳入 MVP**，随真实下载协议适配器（v3.2.0+）落地。MVP 的唯一插件 hello-world 仅声明 `ui.inject.menu`，不触及网络/文件/子进程面。
+`scopedFetch / scopedFs / scopedRequire / scopedSpawn` 的 Worker 侧注入属设计定稿、**未纳入 MVP**，随真实下载协议适配器（后续版本，未排期）落地。MVP 的唯一插件 hello-world 仅声明 `ui.inject.menu`，不触及网络/文件/子进程面。
 
 ### 4.3 判定助手（纯函数）
 
@@ -156,7 +158,7 @@ installed.json  插件永远不会被加载
 
 | 方案 | 取舍 |
 |---|---|
-| 运行时动态申请（类浏览器扩展） | 推迟到 v3.2.0+：需要授权 UI、授权状态持久化、已授权项撤销机制；MVP 用「安装时全量声明」换取实现与审计的简单性。 |
+| 运行时动态申请（类浏览器扩展） | 推迟到后续版本（未排期）：需要授权 UI、授权状态持久化、已授权项撤销机制；MVP 用「安装时全量声明」换取实现与审计的简单性。 |
 | capability 对象注入（不传全局，只传能力句柄） | 采纳为设计方向（scoped API 即能力句柄）；MVP 因仅菜单门控落地，完整注入随协议适配器迭代。 |
 | 权限用位掩码/枚举而非结构化对象 | 否决：六类权限参数形状差异大（hosts/paths/keys/commands…），结构化 union 类型配合 zod 校验更清晰。 |
 | 路径用 glob 匹配 | 否决：MVP 用前缀匹配（`path.startsWith(allowed)`），语义可预测；glob 的 `..`/符号链接逃逸风险另需规范化配套，列入开放问题。 |

@@ -6,9 +6,11 @@
 - **上游依据**：spec §6.5（插件市场 API 草案）；实现对应 plan Task 12（plugins.routes）
 - **系列文档**：`01-architecture.md` → `02-sandbox.md` → `03-permissions.md` → `04-lifecycle.md` → 05 市场 API（本篇）
 
+> **历史 RFC**：本文描述 v3.1.0 时点的设计与规划；文中「v3.2.0+」为当时的未来版本标注，现统一改为「后续版本（未排期）」，不代表当前 3.2.0 已交付。
+
 ## 1. 背景
 
-插件的分发与管理需要一组宿主 API。v3.1.0 的范围刻意收窄：**只实现 API 骨架 + 静态注册表（仅 hello-world），不做市场前端页面**——前端市场（`apps/web` 内）推到 v3.2.0。这样做让 API 契约先行稳定，前端与远程注册表可以并行演进。
+插件的分发与管理需要一组宿主 API。v3.1.0 的范围刻意收窄：**只实现 API 骨架 + 静态注册表（仅 hello-world），不做市场前端页面**——前端市场（`apps/web` 内）推迟到后续版本（未排期）。这样做让 API 契约先行稳定，前端与远程注册表可以并行演进。
 
 ## 2. 目标 / 非目标
 
@@ -85,11 +87,11 @@ v3.1.0 不做远程下载：从本地 `plugins/<id>/` 解析 manifest 并返回�
 
 ### 4.6 `POST /api/plugins/:id/disable` / `DELETE /api/plugins/:id` — 骨架
 
-设计语义：disable 立即停用（走 `04-lifecycle.md` §4.4）并置 `enabled: false`；DELETE 走 §4.5 卸载流程（停用 → 删目录 → 移除登记）。**v3.1.0 未实现**，随 v3.2.0 市场前端一并落地。
+设计语义：disable 立即停用（走 `04-lifecycle.md` §4.4）并置 `enabled: false`；DELETE 走 §4.5 卸载流程（停用 → 删目录 → 移除登记）。**v3.1.0 未实现**，随后续版本的市场前端一并落地。
 
 ### 4.7 实现状态速查
 
-| 端点 | v3.1.0 | v3.2.0+ |
+| 端点 | v3.1.0 | 后续版本（未排期） |
 |---|---|---|
 | `GET /registry` | ✅ 静态注册表 | 远程注册表 + 分页/搜索 |
 | `GET /registry/:id` | ✅ 本地 manifest | 远程详情 + 版本列表 |
@@ -99,7 +101,7 @@ v3.1.0 不做远程下载：从本地 `plugins/<id>/` 解析 manifest 并返回�
 | `POST /:id/disable` | 骨架 | 即时停用 |
 | `DELETE /:id` | 骨架 | 完整卸载流程 |
 
-## 5. v3.2.0 路线
+## 5. 后续版本路线（未排期）
 
 - 远程注册表：`https://plugins.download-manager.io/registry`（拉取 + 缓存 + 签名清单）。
 - 插件包签名验证（GPG 或 Sigstore），安装前强制校验。

@@ -1,6 +1,6 @@
 # Hello World Plugin
 
-Download Manager v3.1.0 的参考 MVP 插件。
+Download Manager v3.1.0 引入、当前 3.2.0 仍随仓库提供的参考 MVP 插件。
 
 ## 功能
 

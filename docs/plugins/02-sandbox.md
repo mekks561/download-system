@@ -6,6 +6,8 @@
 - **上游依据**：spec §6.2（沙箱选型）；实现对应 plan Task 9（SandboxRunner）与 Task 11（hello-world 入口）
 - **系列文档**：`01-architecture.md` → 02 沙箱（本篇）→ `03-permissions.md` → `04-lifecycle.md` → `05-marketplace.md`
 
+> **历史 RFC**：本文描述 v3.1.0 时点的设计与规划；文中「v3.2.0+」为当时的未来版本标注，现统一改为「后续版本（未排期）」，不代表当前 3.2.0 已交付。
+
 ## 1. 背景
 
 插件代码是第三方代码，直接与 Express 请求处理同进程运行意味着：任一插件的死循环、未捕获异常、内存泄漏都会拖垮整个 API。沙箱的目标是把插件的**崩溃面与资源占用**收敛到插件自身，并为权限模型（`03-permissions.md`）提供强制边界。
@@ -40,7 +42,7 @@
 
 **为什么不用 vm2**：vm2 在 2023 年曝出多个不可修复的沙箱逃逸 CVE 后停止维护，新项目禁用。
 
-**为什么不用 isolated-vm**：需要 C++ addon 编译，显著增加打包与安装复杂度；相对 worker_threads 的收益（isolate 级内存隔离）对当前插件负载边际很低。若未来 profiling 证明需要，v3.2.0+ 再评估。
+**为什么不用 isolated-vm**：需要 C++ addon 编译，显著增加打包与安装复杂度；相对 worker_threads 的收益（isolate 级内存隔离）对当前插件负载边际很低。若未来 profiling 证明需要，后续版本（未排期）再评估。
 
 ## 4. 设计细节
 
@@ -162,7 +164,7 @@ if (parentPort) {
 | 方案 | 取舍 |
 |---|---|
 | vm2 | 否决：已废弃且存在不可修复逃逸漏洞。 |
-| isolated-vm | 暂缓：隔离更强但引入 C++ 构建链，收益/成本比不足；留作 v3.2.0+ 的 profiling 驱动决策。 |
+| isolated-vm | 暂缓：隔离更强但引入 C++ 构建链，收益/成本比不足；留作后续版本的 profiling 驱动决策。 |
 | 子进程（child_process） | 否决：进程开销高于 Worker，且 IPC 序列化成本相同；Worker 已满足隔离需求。 |
 | 不隔离（同进程 require） | 否决：崩溃面不可接受，见 §1。 |
 

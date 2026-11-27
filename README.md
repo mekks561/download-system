@@ -26,13 +26,13 @@
 
 ## 📦 当前版本能力边界
 
-- **下载协议**：仅支持 HTTP / HTTPS 直链（含断点续传）。**BT / 磁力链接 / .torrent 种子在本版本不支持**：入口已下线，`/api/downloads/parse` 与建任务返回 `400 BT_DISABLED`，worker 对遗留 BT 任务直接回报错误。恢复需改用 debian-slim 基础镜像或补齐 musl 工具链，已列入路线图，不在 v3.3.0 交付范围内。
+- **下载协议**：仅支持 HTTP / HTTPS 直链（含断点续传）。**BT / 磁力链接 / .torrent 种子自 3.2.x 起正式不支持**：前端入口已下线，`/api/downloads/parse` 与磁力/种子建任务返回 `400 BT_DISABLED`，worker 对队列中遗留的 BT 任务直接回报错误。根因是 WebTorrent 依赖的 `node-datachannel` 原生模块在 alpine(musl) 下无可用 prebuild；恢复需改用 debian-slim 基础镜像或补齐编译工具链并重新实测，这项工作需单独立项，不在 3.2.x 交付范围内。
 
 ## 🛠️ 技术栈
 
 这是一个基于 **pnpm workspaces monorepo** 的全栈项目。
 
-- **Master (API)**: Node.js, Express, Prisma, MySQL, Redis, Socket.IO, OpenAI API
+- **Master (API)**: Node.js, Express, Prisma, MariaDB (MySQL 兼容), Redis, Socket.IO, OpenAI API
 - **Worker**: Node.js, FFmpeg, @dm/engine (HTTP)
 - **Frontend**: React 19, Tailwind CSS 4, shadcn/ui, Zustand
 - **Desktop**: Electron 32, IPC Bridge, Global Shortcuts
@@ -85,9 +85,22 @@
 pnpm build
 ```
 
+### Docker 部署
+
+首次部署先构建两级基础镜像，再构建业务镜像（api / web / admin / worker 均基于 `dm-deps`）：
+
+```bash
+docker build -f Dockerfile.sys  -t dm-sys:latest  .
+docker build -f Dockerfile.deps -t dm-deps:latest .
+docker compose build
+docker compose up -d
+```
+
+数据库为 MariaDB（MySQL 兼容），由 `db` 服务提供；端口与凭据在根 `.env` 配置（参考 `.env.example`）。修改业务代码后仍需按同样顺序重建 `dm-deps` 与业务镜像。
+
 ### 容器级自动伸缩（可选）
 
-`ENABLE_AUTO_SCALER=true` 后，api 会按 AI 预测的期望副本数，通过 Docker Engine API 创建 / 回收 worker 容器（只管理带 `dm.managed-by=dm-api` 标签的容器）：
+`ENABLE_AUTO_SCALER=true`（AI 流量预测）与 `DM_DOCKER_SCALING=true`（容器级伸缩）同时开启后，api 会按预测的期望副本数，通过 Docker Engine API 创建 / 回收 worker 容器，且只管理带 `dm.managed-by=dm-api` 标签的容器。该链路已在 NAS 生产环境完成实测：扩容、缩容、归属接管与失败回收均验证通过，验证结束后环境已还原。
 
 ```bash
 # .env：启用伸缩并配置下载目录（二选一）
@@ -98,7 +111,7 @@ DM_WORKER_DOWNLOAD_BIND=/volume1/docker/download-manager/data/downloads:/app/dat
 docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
 ```
 
-四个边界：
+叠加文件会自动把 `DM_DOCKER_HOST` 指向 `docker-socket-proxy`，无需在 `.env` 里手写；API 镜像、网络与副本上限等变量见 [.env.example](.env.example)。四个边界：
 
 - **权限**：api 不挂载 `docker.sock`。叠加文件启动 `docker-socket-proxy`，只读持有 socket，仅放行 `/containers` 的 GET/POST/DELETE；images/networks/volumes/exec/secrets 全部拒绝。代理只加入 internal 网络 `dm-scale`，仅 api 可访问，web/worker 无法直达。残余风险：能调用 create 仍可指定任意 HostConfig，因此 api 应按特权组件对待；未启用代理时直连 socket 的降级路径只建议本机调试。
 - **下载目录**：支持宿主绝对路径 bind 或预先存在的命名卷（api 与 worker 同时挂载）。该能力只作用于当前 Docker daemon（单机）；多主机场景 Docker API 无法保证卷共享，应改用 Kubernetes / Swarm，由编排层调度并挂载共享存储。
@@ -110,6 +123,9 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
 ```bash
 pnpm test
 ```
+
+- **测试基线**：`apps/api`、`apps/worker`、`packages/engine` 均已接入 vitest，`pnpm test` 会递归执行。除既有 API 单测与集成测试外，已覆盖容器伸缩参数与归属回收（cluster-controller）、归档动作（file-archive）、存储水位与迁移预算（storage-balancer）、文件搬运校验（file-transfer）以及 BT 禁用行为（torrent-engine）。
+- **类型检查**：`pnpm typecheck`，worker 与 engine 也已纳入。
 
 > 集成测试依赖数据库：`pnpm db:up` 未启动时，涉及数据库的套件会自动跳过（不会让测试崩溃）；纯单元测试照常执行。依赖扫描请用 `pnpm audit --registry=https://registry.npmjs.org`（npmmirror 镜像不支持 audit 端点，会漏报）。
 
@@ -133,7 +149,8 @@ download-manager/
 │   ├── engine/               # 下载引擎核心 (HTTP)
 │   ├── shared/               # 跨端共享通讯协议
 │   └── plugin-sdk/           # 插件开发 SDK
-├── docker-compose.yml        # 基础服务 (MySQL, Redis)
+├── docker-compose.yml        # 基础服务 (MariaDB, Redis)
+├── docker-compose.scale.yml  # 可选：容器级 Worker 自动伸缩（docker-socket-proxy）
 └── SPEC.md                   # 详细功能规范
 ```
 
