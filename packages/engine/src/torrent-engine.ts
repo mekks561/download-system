@@ -9,7 +9,7 @@ import { BaseEngine } from './base-engine.js';
  * 解析或下载调用都必须立即显式失败，而不是像旧实现那样静默等待到超时。
  */
 export const BT_DISABLED_MESSAGE =
-  'BT 下载（磁力链接/种子文件）当前版本暂不可用，请使用 HTTP/HTTPS 直链';
+  'BT 下载（磁力链接/种子文件）在当前版本不支持，请使用 HTTP/HTTPS 直链';
 
 export interface TorrentEngineOptions {
   id: number;
