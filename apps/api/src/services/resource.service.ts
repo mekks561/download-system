@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import diskusage from 'diskusage';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma.js';
 import { recordActivity } from './activity.service.js';
 import { resolveDownloadRoot } from './storage.service.js';
@@ -347,25 +348,63 @@ export async function performLRUCleanup(targetPercent: number = 70) {
   for (const download of completedDownloads) {
     if (currentUsed <= targetUsed) break;
 
-    try {
-      const filePath = path.join(root, download.filename);
-      const stats = await fs.stat(filePath).catch(() => null);
-      
-      if (stats) {
-        await fs.unlink(filePath);
-        cleanedBytes += BigInt(stats.size);
-        currentUsed -= BigInt(stats.size);
-      }
+    const filePath = path.join(root, download.filename);
+    const stats = await fs.stat(filePath).catch(() => null);
 
-      // 更新数据库状态为已过期/已清理
-      await prisma.download.update({
-        where: { id: download.id },
-        data: { status: 'cancelled', error: '因磁盘空间不足被 LRU 策略自动清理' }
+    // 先落库再删文件：落库失败时磁盘文件保持原样，下次清理可重试，
+    // 避免出现「文件已删、记录仍是 completed」的半截状态。
+    try {
+      const updated = await prisma.download.updateMany({
+        where: { id: download.id, status: 'completed' },
+        data: {
+          status: 'cancelled',
+          // Download 模型没有 error 字段，清理原因写入 metadata
+          metadata: {
+            ...((download.metadata as Prisma.JsonObject | null) ?? {}),
+            lruCleanupReason: '因磁盘空间不足被 LRU 策略自动清理',
+            lruCleanedAt: new Date().toISOString(),
+          },
+        },
       });
 
+      // 状态已被其他流程改动，跳过以免误删
+      if (updated.count === 0) continue;
+    } catch (err) {
+      console.warn(`[LRU Cleanup] 任务 #${download.id} 标记失败，保留文件:`, err);
+      continue;
+    }
+
+    if (!stats) {
+      // 物理文件已不存在，只需完成状态标记
+      cleanedCount++;
+      continue;
+    }
+
+    try {
+      await fs.unlink(filePath);
+      cleanedBytes += BigInt(stats.size);
+      currentUsed -= BigInt(stats.size);
       cleanedCount++;
     } catch (err) {
-      console.warn(`[LRU Cleanup] 清理任务 #${download.id} 失败:`, err);
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        // 并发删除导致文件已消失，状态标记有效
+        cleanedCount++;
+        continue;
+      }
+
+      // 删除失败：回滚状态，避免记录变成 cancelled 但文件仍占空间、且以后不再被 LRU 命中
+      await prisma.download
+        .update({
+          where: { id: download.id },
+          data: {
+            status: 'completed',
+            metadata: download.metadata === null ? Prisma.DbNull : download.metadata,
+          },
+        })
+        .catch(revertErr => {
+          console.error(`[LRU Cleanup] 任务 #${download.id} 回滚失败，记录与文件可能不一致:`, revertErr);
+        });
+      console.warn(`[LRU Cleanup] 删除任务 #${download.id} 文件失败，已回滚状态:`, err);
     }
   }
 
