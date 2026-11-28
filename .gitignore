@@ -74,6 +74,9 @@ apps/api/uploads/
 apps/api/data/
 data/
 
+# 运维备份产物（manage.sh backup 生成，按时间戳轮转）
+/backup/
+
 # 插件宿主运行时状态（每台机器各异；模板见 plugins/installed.example.json）
 plugins/installed.json
 plugins/installed.test.json
