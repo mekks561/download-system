@@ -4,6 +4,7 @@ import * as aiService from './ai.service.js';
 import * as downloadService from './download.service.js';
 import { downloadRoot } from './download-engine.service.js';
 import { workerManager } from './worker-manager.service.js';
+import { getInternalSecret } from '../config/internal-secret.js';
 import { archiveFile, restoreArchivedFile, purgeArchivedFile } from './file-archive.js';
 
 type ArchiveAction = 'compress' | 'move_to_archive' | 'delete';
@@ -217,7 +218,7 @@ export class ArchivingService {
     if (!worker) throw new Error(`Worker ${workerId} 不在线`);
 
     const response = await axios.post(`http://${worker.ip}:${worker.port}${path}`, payload, {
-      headers: { 'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret' },
+      headers: { 'X-Internal-Secret': getInternalSecret() },
       timeout: 0, // 压缩大文件可能耗时较久，不设超时
       validateStatus: () => true,
     });

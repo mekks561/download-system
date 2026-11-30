@@ -13,6 +13,7 @@ import { SandboxRunner } from './SandboxRunner.js';
 import { workerManager } from '../services/worker-manager.service.js';
 import { AppError } from '../utils/errors.js';
 import * as downloadService from '../services/download.service.js';
+import { getInternalSecret } from '../config/internal-secret.js';
 import axios from 'axios';
 
 /** installed.json 单条记录（Schema 见 docs/plugins/04-lifecycle.md「Persistence」） */
@@ -224,7 +225,7 @@ export class PluginHost {
         await axios.post(internalUrl, buffer, {
           headers: {
             'Content-Type': 'application/octet-stream',
-            'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret',
+            'X-Internal-Secret': getInternalSecret(),
             'X-Plugin-Id': id
           }
         });
@@ -242,7 +243,7 @@ export class PluginHost {
         const internalUrl = `http://${w.ip}:${w.port}/internal/sync-plugin`;
         await axios.delete(internalUrl, {
           headers: {
-            'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret',
+            'X-Internal-Secret': getInternalSecret(),
             'X-Plugin-Id': pluginId
           }
         });
@@ -485,7 +486,7 @@ export class PluginHost {
       args
     }, {
       headers: {
-        'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret'
+        'X-Internal-Secret': getInternalSecret()
       }
     });
 

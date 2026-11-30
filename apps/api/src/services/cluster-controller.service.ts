@@ -2,6 +2,7 @@ import { spawn, ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
 import { redis } from '../config/redis.js';
+import { getInternalSecret } from '../config/internal-secret.js';
 import { REDIS_CHANNELS } from '@dm/shared';
 import { workerManager } from './worker-manager.service.js';
 
@@ -262,7 +263,7 @@ export class ClusterControllerService {
         ...process.env,
         PORT: port.toString(),
         WORKER_ID: workerId,
-        INTERNAL_SECRET: process.env.INTERNAL_SECRET || 'default-secret',
+        INTERNAL_SECRET: getInternalSecret(),
         REDIS_URL: process.env.REDIS_URL || 'redis://localhost:6379',
       },
       stdio: 'inherit',
@@ -490,6 +491,8 @@ export class ClusterControllerService {
     }
     env.set('INTERNAL_PORT', String(DOCKER_WORKER_PORT));
     env.set('WORKER_ID', workerId);
+    // 始终显式下发同一份内部密钥，避免 api 用开发临时值时 worker（NODE_ENV=production）无法启动。
+    env.set('INTERNAL_SECRET', getInternalSecret());
     if (!env.has('DM_DOWNLOAD_ROOT')) {
       env.set('DM_DOWNLOAD_ROOT', '/app/data/downloads');
     }

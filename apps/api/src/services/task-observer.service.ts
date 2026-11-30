@@ -7,6 +7,7 @@ import * as aiService from './ai.service.js';
 import { pluginHost } from '../config/plugin-host.js';
 import { autoHealing } from './auto-healing.service.js';
 import { workerManager } from './worker-manager.service.js';
+import { getInternalSecret } from '../config/internal-secret.js';
 import axios from 'axios';
 
 export interface SystemLogEntry {
@@ -222,7 +223,7 @@ export class TaskObserverService {
         `http://${source.ip}:${source.port}/internal/purge-file`,
         { filename: download.filename },
         {
-          headers: { 'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret' },
+          headers: { 'X-Internal-Secret': getInternalSecret() },
           timeout: 60000,
           validateStatus: () => true,
         }

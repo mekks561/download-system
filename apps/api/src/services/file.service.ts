@@ -7,6 +7,7 @@ import { serializeFile } from '../utils/serialize.js';
 import { downloadRoot } from './download-engine.service.js';
 import { archiveFile, purgeArchivedFile, restoreArchivedFile } from './file-archive.js';
 import { workerManager } from './worker-manager.service.js';
+import { getInternalSecret } from '../config/internal-secret.js';
 import type { FileCreateFolder, FileRename, FileMove } from '@dm/shared';
 
 export async function listFiles(userId: number, parentId?: number | null) {
@@ -68,7 +69,7 @@ export async function moveFile(id: number, userId: number, input: FileMove) {
 }
 
 const INTERNAL_HEADERS = () => ({
-  'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret',
+  'X-Internal-Secret': getInternalSecret(),
 });
 
 /**

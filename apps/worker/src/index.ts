@@ -6,6 +6,7 @@ import { HeartbeatService } from './services/heartbeat.service.js';
 import { TaskService } from './services/task.service.js';
 import { InternalServerService } from './services/internal-server.service.js';
 import { WorkerPluginHost } from './plugins/WorkerPluginHost.js';
+import { getInternalSecret } from './config/internal-secret.js';
 import { REDIS_CHANNELS } from '@dm/shared';
 
 dotenv.config();
@@ -15,6 +16,8 @@ const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 const internalPort = parseInt(process.env.INTERNAL_PORT || '5002', 10);
 
 async function bootstrap() {
+  // fail-fast：生产环境缺 INTERNAL_SECRET 时直接拒绝启动，避免内部接口回退到公开默认密钥。
+  getInternalSecret();
   console.log(`[Worker] Initializing ${workerId}...`);
 
   const redis = new Redis(redisUrl, {

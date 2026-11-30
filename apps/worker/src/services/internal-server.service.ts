@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import { createReadStream, existsSync, statSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parse } from 'node:url';
@@ -7,6 +8,15 @@ import AdmZip from 'adm-zip';
 import { WorkerPluginHost } from '../plugins/WorkerPluginHost.js';
 import { archiveFile, restoreArchivedFile, purgeArchivedFile } from './file-archive.js';
 import { purgeDownloadFiles } from './file-purge.js';
+import { getInternalSecret } from '../config/internal-secret.js';
+
+/** 定长比较内部密钥，避免逐字符比较泄漏时序信息 */
+function secretMatches(provided: string | string[] | undefined, expected: string): boolean {
+  if (typeof provided !== 'string') return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 function readJsonBody(req: http.IncomingMessage): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
@@ -33,7 +43,7 @@ export class InternalServerService {
 
   constructor(port: number = 5002, pluginHost?: WorkerPluginHost) {
     this.port = port;
-    this.internalSecret = process.env.INTERNAL_SECRET || 'default-secret';
+    this.internalSecret = getInternalSecret();
     
     const configured = process.env.DM_DOWNLOAD_ROOT?.trim();
     this.downloadRoot = resolve(configured && configured.length > 0 ? configured : join(process.cwd(), 'downloads'));
@@ -51,7 +61,7 @@ export class InternalServerService {
       
       // PSK Auth
       const secret = req.headers['x-internal-secret'];
-      if (secret !== this.internalSecret) {
+      if (!secretMatches(secret, this.internalSecret)) {
         res.writeHead(403, { 'Content-Type': 'text/plain' });
         res.end('Forbidden: Invalid secret');
         return;

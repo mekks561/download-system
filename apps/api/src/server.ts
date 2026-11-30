@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createServer } from 'node:http';
 import { app } from './app.js';
 import { getGmJwtSecret } from './middleware/gm-auth.js';
+import { getInternalSecret } from './config/internal-secret.js';
 import { recoverInterrupted } from './services/download-engine.service.js';
 import { initSocket } from './config/socket.js';
 import { initScheduler } from './services/schedule-executor.service.js';
@@ -16,6 +17,8 @@ import { autoScaler } from './services/auto-scaler.service.js';
 // fail-fast：生产环境缺独立 GM_JWT_SECRET 时直接拒绝启动（开发环境允许临时密钥并告警）。
 // 放到监听端口前，避免「服务已起、GM 登录一律失败」的带病运行。
 getGmJwtSecret();
+// fail-fast：生产环境缺 INTERNAL_SECRET 时直接拒绝启动，避免内部接口回退到公开默认密钥。
+getInternalSecret();
 
 const server = createServer(app);
 initSocket(server);

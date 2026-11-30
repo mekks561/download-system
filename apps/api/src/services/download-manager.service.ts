@@ -6,6 +6,7 @@ import { getDiskUsage } from './resource.service.js';
 import { AppError } from '../utils/errors.js';
 import { workerManager } from './worker-manager.service.js';
 import { redis } from '../config/redis.js';
+import { getInternalSecret } from '../config/internal-secret.js';
 import { REDIS_CHANNELS, TaskDispatchPayload, TaskControlPayload } from '@dm/shared';
 import axios from 'axios';
 import type { Response } from 'express';
@@ -207,7 +208,7 @@ export class DownloadManager {
         `http://${worker.ip}:${worker.port}/internal/purge-file`,
         { filename },
         {
-          headers: { 'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret' },
+          headers: { 'X-Internal-Secret': getInternalSecret() },
           timeout: 60000,
           validateStatus: () => true,
         },
@@ -277,7 +278,7 @@ export async function streamDownloadFile(
         url: internalUrl,
         responseType: 'stream',
         headers: {
-          'X-Internal-Secret': process.env.INTERNAL_SECRET || 'default-secret'
+          'X-Internal-Secret': getInternalSecret()
         }
       });
 

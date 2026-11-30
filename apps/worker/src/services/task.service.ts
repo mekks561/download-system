@@ -5,6 +5,7 @@ import { basename, resolve, join } from 'node:path';
 import { WorkerPluginHost } from '../plugins/WorkerPluginHost.js';
 import { transferFileFromUrl } from './file-transfer.js';
 import { purgeDownloadFiles } from './file-purge.js';
+import { getInternalSecret } from '../config/internal-secret.js';
 
 export class TaskService {
   private redis: Redis;
@@ -186,7 +187,7 @@ export class TaskService {
         url: sourceUrl,
         root: this.downloadRoot,
         filename,
-        secret: process.env.INTERNAL_SECRET || 'default-secret',
+        secret: getInternalSecret(),
       });
       await this.sendLog(
         taskId,
