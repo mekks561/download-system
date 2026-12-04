@@ -9,9 +9,8 @@
  * - 断点续传：暂停/中断时保留 .part，并把已下字节数写入 `resume_position`；
  *   恢复时带 `Range: bytes=<n>-`；上游不支持断点（返回 200 而非 206）则从头重下。
  * - 进度节流写库（时间 + 字节双阈值），避免高速下载把 MySQL 打满。
- * - 运行态保存在**进程内存**（jobs Map）：与限流/缓存同样的单实例假设。
- *   进程重启后内存态丢失，`recoverInterrupted()` 会把残留的 downloading 记录
- *   回落成 paused，避免出现永远卡在「下载中」的幽灵任务。
+ * - 引擎对象保存在进程内存，Redis 租约防止不同 API 重复启动同一任务，
+ *   控制请求转发给租约所有者；重启恢复只处理没有租约的本地任务。
  */
 import { existsSync, statSync, unlinkSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
@@ -25,6 +24,16 @@ import { getSettings } from './settings.service.js';
 import { pluginHost } from '../config/plugin-host.js';
 import { processDownloadAi } from './ai-processing.service.js';
 import { registerDownloadFile } from './file.service.js';
+import {
+  claimLocalEngine,
+  controlLocalEngine,
+  getLocalEngineOwner,
+  localEngineInstanceId,
+  registerLocalEngine,
+  releaseLocalEngine,
+  renewLocalEngine,
+  unregisterLocalEngine,
+} from './local-engine-coordinator.js';
 
 /** 下载根目录（与 /api/fs 的目录浏览保持一致） */
 export function downloadRoot(): string {
@@ -33,6 +42,19 @@ export function downloadRoot(): string {
 }
 
 const engines = new Map<number, HttpEngine>();
+const ownershipRenewals = new Map<number, NodeJS.Timeout>();
+const starts = new Map<number, Promise<void>>();
+
+async function releaseEngineRuntime(taskId: number): Promise<void> {
+  const renewal = ownershipRenewals.get(taskId);
+  if (renewal) clearInterval(renewal);
+  ownershipRenewals.delete(taskId);
+  await releaseLocalEngine(taskId).catch((err: unknown) => {
+    console.warn(`[download-engine] 释放任务 ${taskId} 所有权失败:`, err);
+  });
+  engines.delete(taskId);
+  unregisterLocalEngine(taskId);
+}
 
 function sanitizeFilename(raw: string): string {
   const base = basename(raw).replace(/\p{Cc}/gu, '').trim();
@@ -59,11 +81,53 @@ async function loadOwned(id: number, userId: number) {
 
 /** 启动 / 恢复下载（幂等：已在跑则直接返回） */
 export async function start(id: number, userId: number): Promise<void> {
+  await loadOwned(id, userId);
+  const existing = starts.get(id);
+  if (existing) return existing;
+  const operation = startOnce(id, userId);
+  starts.set(id, operation);
+  try {
+    await operation;
+  } finally {
+    starts.delete(id);
+  }
+}
+
+async function startOnce(id: number, userId: number): Promise<void> {
+  const row = await loadOwned(id, userId);
+  if (row.status === 'completed') throw new AppError('CONFLICT', 409, '任务已完成，无法重新开始');
+  if (engines.has(id)) return;
+
+  const ownerId = await claimLocalEngine(id);
+  if (ownerId !== localEngineInstanceId) {
+    try {
+      await controlLocalEngine(ownerId, id, 'start', userId);
+      return;
+    } catch (err) {
+      throw new AppError(
+        'SERVICE_UNAVAILABLE',
+        503,
+        `下载任务由另一 API 实例持有，但暂时无法联系该实例：${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  try {
+    await startOwned(id, userId);
+  } catch (err) {
+    await releaseEngineRuntime(id);
+    throw err;
+  }
+}
+
+/** 仅由取得 Redis 所有权租约的 API 实例运行引擎对象。 */
+async function startOwned(id: number, userId: number): Promise<void> {
   const row = await loadOwned(id, userId);
   if (row.status === 'completed') throw new AppError('CONFLICT', 409, '任务已完成，无法重新开始');
   if (engines.has(id)) return;
 
   const root = downloadRoot();
+  const settings = await getSettings();
   const partPath = partPathFor(root, row.filename);
   let resumeAt = 0;
   if (existsSync(partPath)) {
@@ -72,8 +136,37 @@ export async function start(id: number, userId: number): Promise<void> {
 
   const engine = new HttpEngine(root);
   engines.set(id, engine);
+  registerLocalEngine(id, async (action, remoteUserId) => {
+    if (action !== 'forceCancel') {
+      if (remoteUserId === undefined) throw new Error('远端控制请求缺少用户 ID');
+      await loadOwned(id, remoteUserId);
+    }
+    if (action === 'start') {
+      if (remoteUserId === undefined) throw new Error('远端启动请求缺少用户 ID');
+      await startOwned(id, remoteUserId);
+      return;
+    }
+    const active = engines.get(id);
+    if (!active) throw new Error('本 API 实例已不再持有该下载引擎');
+    if (action === 'pause') await active.pause();
+    else await active.cancel();
+  });
+  const renewal = setInterval(() => {
+    void renewLocalEngine(id).then((renewed) => {
+      if (renewed) return;
+      const active = engines.get(id);
+      if (active) void active.pause().catch((err: unknown) => {
+        console.error(`[download-engine] 任务 ${id} 失去租约后暂停失败:`, err);
+      });
+    }).catch((err: unknown) => {
+      console.error(`[download-engine] 任务 ${id} 租约续期失败，暂停本地引擎:`, err);
+      const active = engines.get(id);
+      if (active) void active.pause().catch(() => undefined);
+    });
+  }, 15_000);
+  renewal.unref();
+  ownershipRenewals.set(id, renewal);
 
-  const settings = await getSettings();
   const globalSpeedLimit = settings.speedLimitKBps * 1024;
   const activeHttpJobs = Array.from(engines.keys()).length;
   const limitPerJob = globalSpeedLimit > 0 
@@ -141,7 +234,6 @@ export async function start(id: number, userId: number): Promise<void> {
     // 触发异步 AI 处理
     void processDownloadAi(id);
 
-    engines.delete(id);
   };
 
   const handleError = async (err: EngineEvents['error'][0]) => {
@@ -157,7 +249,6 @@ export async function start(id: number, userId: number): Promise<void> {
       status: 'error',
       url: row.url,
     });
-    engines.delete(id);
   };
 
   const handlePaused = async (p: EngineEvents['paused'][0]) => {
@@ -170,7 +261,6 @@ export async function start(id: number, userId: number): Promise<void> {
         downloadedBytes: BigInt(p.downloadedBytes),
       },
     });
-    engines.delete(id);
   };
 
   const handleCancelled = async () => {
@@ -178,13 +268,19 @@ export async function start(id: number, userId: number): Promise<void> {
       where: { id },
       data: { status: 'cancelled', speed: BigInt(0) },
     });
-    engines.delete(id);
   };
 
-  engine.on('complete', (c) => { void handleComplete(c); });
-  engine.on('error', (err) => { void handleError(err); });
-  engine.on('paused', (p) => { void handlePaused(p); });
-  engine.on('cancelled', () => { void handleCancelled(); });
+  let finishing: Promise<void> | undefined;
+  const finish = (work: () => Promise<void>): Promise<void> => {
+    finishing ??= work().finally(() => releaseEngineRuntime(id)).catch((err: unknown) => {
+      console.error(`[download-engine] 任务 ${id} 结束状态保存失败:`, err);
+    });
+    return finishing;
+  };
+  engine.on('complete', (c) => { void finish(() => handleComplete(c)); });
+  engine.on('error', (err) => { void finish(() => handleError(err)); });
+  engine.on('paused', (p) => { void finish(() => handlePaused(p)); });
+  engine.on('cancelled', () => { void finish(handleCancelled); });
 
   await prisma.download.update({
     where: { id },
@@ -197,13 +293,23 @@ export async function start(id: number, userId: number): Promise<void> {
     filename: row.filename,
     resumeFrom: resumeAt,
     speedLimit: limitPerJob
-  });
+  }).catch((err: unknown) => finish(() => handleError(err instanceof Error ? err : new Error(String(err)))));
 }
 
 /** 暂停：中断拉流并保留 .part，供续传 */
 export async function pause(id: number, userId: number): Promise<void> {
   const row = await loadOwned(id, userId);
+  const ownerId = await getLocalEngineOwner(id);
+  if (ownerId && ownerId !== localEngineInstanceId) {
+    try {
+      await controlLocalEngine(ownerId, id, 'pause', userId);
+      return;
+    } catch (err) {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, `无法联系下载引擎所有者：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   const engine = engines.get(id);
+  if (ownerId && !engine) throw new AppError('SERVICE_UNAVAILABLE', 503, '本地下载引擎正在恢复，请稍后重试');
   if (engine) {
     await engine.pause();
     return;
@@ -217,7 +323,17 @@ export async function pause(id: number, userId: number): Promise<void> {
 /** 取消：中断并删除半成品 .part */
 export async function cancel(id: number, userId: number): Promise<void> {
   await loadOwned(id, userId);
+  const ownerId = await getLocalEngineOwner(id);
+  if (ownerId && ownerId !== localEngineInstanceId) {
+    try {
+      await controlLocalEngine(ownerId, id, 'cancel', userId);
+      return;
+    } catch (err) {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, `无法联系下载引擎所有者：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   const engine = engines.get(id);
+  if (ownerId && !engine) throw new AppError('SERVICE_UNAVAILABLE', 503, '本地下载引擎正在恢复，请稍后重试');
   if (engine) {
     await engine.cancel();
     return;
@@ -237,7 +353,17 @@ export async function forceCancel(id: number): Promise<void> {
   const row = await prisma.download.findUnique({ where: { id } });
   if (!row) throw new AppError('NOT_FOUND', 404, '下载记录不存在');
 
+  const ownerId = await getLocalEngineOwner(id);
+  if (ownerId && ownerId !== localEngineInstanceId) {
+    try {
+      await controlLocalEngine(ownerId, id, 'forceCancel');
+      return;
+    } catch (err) {
+      throw new AppError('SERVICE_UNAVAILABLE', 503, `无法联系下载引擎所有者：${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   const engine = engines.get(id);
+  if (ownerId && !engine) throw new AppError('SERVICE_UNAVAILABLE', 503, '本地下载引擎正在恢复，请稍后重试');
   if (engine) {
     await engine.cancel();
     return;
@@ -265,10 +391,25 @@ export function purgeDownloadFiles(filename: string): void {
 /** 进程启动时把上一轮残留的 downloading 回落为 paused（内存态已丢失） */
 export async function recoverInterrupted(): Promise<void> {
   try {
-    const result = await prisma.download.updateMany({
+    const rows = await prisma.download.findMany({
       where: { status: 'downloading' },
-      data: { status: 'paused', speed: BigInt(0) },
+      select: { id: true, metadata: true },
     });
+    const staleIds: number[] = [];
+    for (const row of rows) {
+      const metadata = row.metadata && typeof row.metadata === 'object'
+        ? row.metadata as Record<string, unknown>
+        : {};
+      if (typeof metadata.workerId === 'string' && metadata.workerId.length > 0) continue;
+      if (await getLocalEngineOwner(row.id)) continue;
+      staleIds.push(row.id);
+    }
+    const result = staleIds.length === 0
+      ? { count: 0 }
+      : await prisma.download.updateMany({
+        where: { id: { in: staleIds }, status: 'downloading' },
+        data: { status: 'paused', speed: BigInt(0) },
+      });
     if (result.count > 0) {
       console.log(`[download-engine] 启动恢复：${result.count} 个中断任务已回落为 paused`);
     }
