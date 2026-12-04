@@ -22,7 +22,6 @@ import { detectProtocol, isBtProtocol } from '@dm/shared';
 
 const VirtualDownloadList = lazy(() => import('../components/VirtualDownloadList'));
 const CategoryManager = lazy(() => import('../components/CategoryManager'));
-const PerformanceTest = lazy(() => import('../components/PerformanceTest'));
 const ScheduleManager = lazy(() => import('../components/ScheduleManager'));
 const ShareManager = lazy(() => import('../components/ShareManager'));
 const TagManager = lazy(() => import('../components/TagManager'));
@@ -53,7 +52,6 @@ const Downloads: React.FC = () => {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [isCategoryManagerOpen, setIsCategoryManagerOpen] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
-  const [showPerformanceTest, setShowPerformanceTest] = useState(false);
   const [isScheduleManagerOpen, setIsScheduleManagerOpen] = useState(false);
   const [isShareManagerOpen, setIsShareManagerOpen] = useState(false);
   const [isTagManagerOpen, setIsTagManagerOpen] = useState(false);
@@ -69,12 +67,6 @@ const Downloads: React.FC = () => {
     const downloadService = DownloadService.getInstance();
     downloadService.setSpeedLimit(getBytesPerSecond());
   }, [speedLimitConfig.enabled, speedLimitConfig.limit, speedLimitConfig.unit, getBytesPerSecond]);
-
-  const handleAddTestItems = useCallback((items: DownloadItemType[]) => {
-    items.forEach(item => {
-      void addDownload(item.url, item.filename);
-    });
-  }, [addDownload]);
 
   const [categories, setCategories] = useState<Category[]>(() => [
     { id: '1', name: '视频', color: '#3b82f6', icon: '🎬', taskCount: 0, createdAt: Date.now(), updatedAt: Date.now() },
@@ -589,22 +581,8 @@ const Downloads: React.FC = () => {
               🗑️ 清空已完成
             </button>
           )}
-          <button 
-            className="action-btn" 
-            onClick={() => setShowPerformanceTest(!showPerformanceTest)}
-          >
-            ⚡ 性能测试
-          </button>
         </div>
       </div>
-
-      {showPerformanceTest && (
-        <div className="performance-test-container">
-          <Suspense fallback={<div>加载中...</div>}>
-            <PerformanceTest onAddTestItems={handleAddTestItems} />
-          </Suspense>
-        </div>
-      )}
 
       {isSearching ? (
         <div className="search-loading">
