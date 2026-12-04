@@ -1,44 +1,33 @@
 import { BrowserWindow, shell, app } from 'electron';
 import path from 'path';
-import serve from 'electron-serve';
+import { createRendererServer } from './renderer-server.js';
 import { getWindowState, saveWindowState } from './store.js';
 import { logger } from './logger.js';
 import { config, isDev } from './config.js';
 
 // 生产环境下，使用 electron-serve 托管静态资源
-const serveWeb = serve({ 
-  directory: path.join(process.resourcesPath, 'renderer/web'),
-  scheme: 'web'
-});
+const rendererServers = new Map<string, Promise<Awaited<ReturnType<typeof createRendererServer>>>>();
 
-const serveAdmin = serve({ 
-  directory: path.join(process.resourcesPath, 'renderer/admin'),
-  scheme: 'admin'
-});
+async function rendererUrl(name: 'web' | 'admin') {
+  if (isDev) return name === 'web' ? config.web.url : config.admin.url;
+  let server = rendererServers.get(name);
+  if (!server) {
+    server = createRendererServer(path.join(process.resourcesPath, 'renderer', name), config.api.port, name === 'web' ? config.web.port : config.admin.port);
+    rendererServers.set(name, server);
+    void server.catch(() => rendererServers.delete(name));
+  }
+  return (await server).url;
+}
+
+export function stopRendererServers() {
+  for (const server of rendererServers.values()) void server.then((item) => item.close(), () => {});
+  rendererServers.clear();
+}
 
 // 加载等待页面（Splash Screen）
 async function loadSplashScreen(window: BrowserWindow) {
-  const splashPath = isDev 
-    ? path.join(app.getAppPath(), 'out/renderer/index.html')
-    : path.join(process.resourcesPath, 'renderer/index.html');
+  const splashPath = path.join(app.getAppPath(), 'out/renderer/index.html');
   await window.loadFile(splashPath);
-}
-
-async function waitForApi(url: string, maxRetries = 10): Promise<boolean> {
-  logger.info(`Waiting for API at ${url}...`);
-  for (let i = 0; i < maxRetries; i++) {
-    try {
-      const response = await fetch(`${url}/health`, { signal: AbortSignal.timeout(1000) });
-      if (response.ok) {
-        logger.info('API is healthy and ready.');
-        return true;
-      }
-    } catch {
-      // Ignore error and retry
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }
-  return false;
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -75,6 +64,7 @@ export async function createMainWindow() {
   }
 
   const state = getWindowState('main');
+  const url = await rendererUrl('web');
 
   mainWindow = new BrowserWindow({
     x: state?.x,
@@ -85,13 +75,11 @@ export async function createMainWindow() {
     minHeight: config.web.minHeight,
     title: config.web.title,
     webPreferences: {
-      preload: isDev 
-        ? path.join(app.getAppPath(), 'out/preload/index.mjs')
-        : path.join(process.resourcesPath, 'out/preload/index.mjs'),
+      preload: path.join(app.getAppPath(), 'out/preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--api-url=http://localhost:${config.api.port}`]
+      additionalArguments: [`--api-url=${url}/api`]
     },
   });
 
@@ -104,22 +92,13 @@ export async function createMainWindow() {
   mainWindow.on('resize', saveState);
   mainWindow.on('move', saveState);
 
-  setupWindowRetry(mainWindow, config.web.url, 'Main');
+  setupWindowRetry(mainWindow, url, 'Main');
   
   if (!isDev) {
     await loadSplashScreen(mainWindow);
   }
 
-  const apiReady = await waitForApi(`http://localhost:${config.api.port}`);
-  if (!apiReady) {
-    logger.error('API failed to start in time, loading frontend anyway...');
-  }
-  
-  if (isDev) {
-    mainWindow.loadURL(config.web.url);
-  } else {
-    await serveWeb(mainWindow);
-  }
+  await mainWindow.loadURL(url);
 
   // 处理链接打开
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -144,6 +123,7 @@ export async function createAdminWindow() {
   }
 
   const state = getWindowState('admin');
+  const url = await rendererUrl('admin');
 
   adminWindow = new BrowserWindow({
     x: state?.x,
@@ -154,13 +134,11 @@ export async function createAdminWindow() {
     minHeight: config.admin.minHeight,
     title: config.admin.title,
     webPreferences: {
-      preload: isDev 
-        ? path.join(app.getAppPath(), 'out/preload/index.mjs')
-        : path.join(process.resourcesPath, 'out/preload/index.mjs'),
+      preload: path.join(app.getAppPath(), 'out/preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: [`--api-url=http://localhost:${config.api.port}`]
+      additionalArguments: [`--api-url=${url}/api`]
     },
   });
 
@@ -173,22 +151,13 @@ export async function createAdminWindow() {
   adminWindow.on('resize', saveState);
   adminWindow.on('move', saveState);
 
-  setupWindowRetry(adminWindow, config.admin.url, 'Admin');
+  setupWindowRetry(adminWindow, url, 'Admin');
   
   if (!isDev) {
     await loadSplashScreen(adminWindow);
   }
 
-  const apiReady = await waitForApi(`http://localhost:${config.api.port}`);
-  if (!apiReady) {
-    logger.error('API failed to start in time for Admin window, loading anyway...');
-  }
-  
-  if (isDev) {
-    adminWindow.loadURL(config.admin.url);
-  } else {
-    await serveAdmin(adminWindow);
-  }
+  await adminWindow.loadURL(url);
 
   adminWindow.on('closed', () => {
     adminWindow = null;

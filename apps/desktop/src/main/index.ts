@@ -1,6 +1,6 @@
-import { app, BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, dialog, session } from 'electron';
 import { resolve } from 'path';
-import { createMainWindow } from './windows.js';
+import { createMainWindow, stopRendererServers } from './windows.js';
 import { createTray as initTray } from './tray.js';
 import { initSingleInstance } from './single-instance.js';
 import { initIpcHandlers } from './ipc-handlers.js';
@@ -27,7 +27,7 @@ if (initSingleInstance()) {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
-          'Content-Security-Policy': ["default-src 'self' 'unsafe-inline' data: http://localhost:* ws://localhost:*; script-src 'self' 'unsafe-eval' 'unsafe-inline';"]
+          'Content-Security-Policy': ["default-src 'self' 'unsafe-inline' data: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; script-src 'self' 'unsafe-eval' 'unsafe-inline';"]
         }
       });
     });
@@ -40,13 +40,17 @@ if (initSingleInstance()) {
       
       logger.info('Starting API process...');
       await startApiProcess();
+      await createMainWindow();
     } catch (err) {
       logger.error(`Failed to start processes: ${err}`);
+      stopApiProcess();
+      stopDbProcess();
+      stopRendererServers();
+      dialog.showErrorBox('Download Manager 启动失败', `${err instanceof Error ? err.message : String(err)}\n\n日志位置：${app.getPath('userData')}/logs/main.log`);
+      app.quit();
+      return;
     }
 
-    createMainWindow().catch(err => {
-      logger.error(`Failed to create main window: ${err}`);
-    });
     initTray();
     initIpcHandlers();
     createApplicationMenu();
@@ -76,5 +80,6 @@ if (initSingleInstance()) {
     logger.info('Application will quit, stopping processes...');
     stopApiProcess();
     stopDbProcess();
+    stopRendererServers();
   });
 }

@@ -7,6 +7,7 @@
   "build": {
     "appId": "com.dm.download-manager",
     "productName": "DM Download Manager",
+    "beforePack": "./scripts/before-pack.mjs",
     "directories": {
       "output": "dist-final-v3-stable"
     },
@@ -24,8 +25,9 @@
         ]
       },
       {
-        "from": "../../apps/api/dist",
-        "to": "api-dist"
+        "from": "dist-runtime",
+        "to": "runtime",
+        "filter": ["node.exe", "runtime.json", "api/**/*"]
       },
       {
         "from": "../../apps/web/build",
@@ -38,7 +40,7 @@
     ],
     "win": {
       "target": [
-        "nsis"
+        { "target": "nsis", "arch": ["x64"] }
       ]
     },
     "nsis": {
@@ -58,17 +60,23 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "prepare:runtime": "node scripts/prepare-runtime.mjs",
+    "prepare:mariadb": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-mariadb.ps1",
+    "verify:mariadb": ".\\dist-runtime\\node.exe scripts/verify-mariadb.mjs",
+    "test": "vitest run && node --test scripts/package-checks.test.mjs scripts/runtime-copy.test.mjs",
     "package": "electron-builder --publish never",
     "preview": "electron-vite preview",
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "dotenv": "^16.4.1",
     "@dm/shared": "workspace:*",
     "electron-serve": "^3.0.1",
     "electron-updater": "^6.8.11"
   },
   "devDependencies": {
+    "vitest": "^4.1.11",
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@electron-toolkit/utils": "^4.0.0",
     "@types/node": "^22.0.0",

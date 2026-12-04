@@ -1,149 +1,67 @@
-import { spawn, ChildProcess } from 'child_process';
-import fs from 'fs';
-import path from 'path';
+import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { logger } from './logger.js';
 import { getMariaDBBinPath, getMariaDBDataPath } from './db-paths.js';
+import { assertPortAvailable, probePort, waitForChildReady } from './readiness.js';
 
 let dbProcess: ChildProcess | null = null;
 
-/**
- * 初始化 MariaDB 数据库目录
- */
+function getTools() {
+  const root = getMariaDBBinPath();
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  const bin = fs.existsSync(path.join(root, 'bin', `mariadbd${suffix}`)) ? path.join(root, 'bin') : root;
+  const daemon = path.join(bin, `mariadbd${suffix}`);
+  if (!fs.existsSync(daemon) || fs.statSync(daemon).size < 4096) {
+    throw new Error('安装包缺少真实的 MariaDB 二进制文件，无法启动本地数据库；请安装完整发布包或配置外部 DATABASE_URL');
+  }
+  const initializer = [`mariadb-install-db${suffix}`, `mysql_install_db${suffix}`]
+    .map((name) => path.join(bin, name)).find((file) => fs.existsSync(file));
+  if (!initializer) throw new Error('MariaDB 分发缺少数据库初始化工具，请使用完整发布包');
+  return { root, bin, daemon, initializer };
+}
+
 export async function initDatabase(): Promise<void> {
+  const tools = getTools();
   const dataPath = getMariaDBDataPath();
-  const binPath = getMariaDBBinPath();
-
-  if (!fs.existsSync(dataPath) || fs.readdirSync(dataPath).length === 0) {
-    logger.info('Initializing MariaDB database directory...');
-    fs.mkdirSync(dataPath, { recursive: true });
-
-    const isWindows = process.platform === 'win32';
-    const initCmd = isWindows ? 'mysql_install_db.exe' : 'mysql_install_db';
-    let initPath = path.join(binPath, initCmd);
-
-    // 检查初始化工具是否存在
-    if (!fs.existsSync(initPath)) {
-      logger.warn(`${initCmd} not found at ${initPath}. Falling back to mariadbd --initialize-insecure.`);
-      const daemonCmd = isWindows ? 'mariadbd.exe' : 'mariadbd';
-      initPath = path.join(binPath, daemonCmd);
-      
-      if (!fs.existsSync(initPath)) {
-        throw new Error(`MariaDB binaries not found in ${binPath}`);
-      }
-    }
-
-    return new Promise((resolve, reject) => {
-      logger.info(`Running initialization: ${initPath}`);
-      
-      const args: string[] = [];
-      if (initPath.endsWith('mariadbd') || initPath.endsWith('mariadbd.exe')) {
-        args.push('--initialize-insecure', `--datadir=${dataPath}`, `--basedir=${binPath}`);
-      } else {
-        args.push(`--datadir=${dataPath}`, `--basedir=${binPath}`);
-      }
-
-      const child = spawn(initPath, args, {
-        cwd: binPath,
-        windowsHide: true,
-      });
-
-      child.stdout?.on('data', (data) => logger.info(`[DB-Init] ${data}`));
-      child.stderr?.on('data', (data) => logger.warn(`[DB-Init-Log] ${data}`));
-
-      child.on('close', (code) => {
-        if (code === 0) {
-          logger.info('MariaDB initialization completed successfully.');
-          resolve();
-        } else {
-          logger.error(`MariaDB initialization failed with code ${code}`);
-          reject(new Error(`MariaDB initialization failed with code ${code}`));
-        }
-      });
-
-      child.on('error', (err) => {
-        logger.error(`Failed to start MariaDB initialization: ${err.message}`);
-        reject(err);
-      });
+  if (fs.existsSync(path.join(dataPath, 'mysql'))) return;
+  if (fs.existsSync(dataPath) && fs.readdirSync(dataPath).length > 0) {
+    throw new Error('数据库目录存在未完成的初始化数据，请备份后检查 db-data，程序不会覆盖已有数据');
+  }
+  fs.mkdirSync(dataPath, { recursive: true });
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(tools.initializer, [`--datadir=${dataPath}`], { cwd: tools.root, windowsHide: true });
+    const timer = setTimeout(() => { child.kill(); reject(new Error('MariaDB 初始化超时，请检查日志和 db-data')); }, 60_000);
+    child.stdout?.on('data', (data: Buffer) => logger.info(`[DB-Init] ${data}`));
+    child.stderr?.on('data', (data: Buffer) => logger.warn(`[DB-Init] ${data}`));
+    child.once('error', () => { clearTimeout(timer); reject(new Error('MariaDB 初始化工具无法执行，请检查完整分发及运行库')); });
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0 && fs.existsSync(path.join(dataPath, 'mysql'))) resolve();
+      else reject(new Error(`MariaDB 初始化失败（退出码 ${code}），请检查日志`));
     });
-  } else {
-    logger.info('MariaDB data directory already exists, skipping initialization.');
-  }
+  });
 }
 
-/**
- * 启动 MariaDB 进程
- */
 export async function startDbProcess(): Promise<void> {
-  if (dbProcess) {
-    logger.warn('MariaDB process is already running.');
-    return;
-  }
-
-  try {
-    await initDatabase();
-  } catch (err) {
-    logger.error(`Failed to initialize database: ${err}`);
-    throw err;
-  }
-
-  const binPath = getMariaDBBinPath();
-  const dataPath = getMariaDBDataPath();
-  const isWindows = process.platform === 'win32';
-  const daemonCmd = isWindows ? 'mariadbd.exe' : 'mariadbd';
-  const daemonPath = path.join(binPath, daemonCmd);
-
-  if (!fs.existsSync(daemonPath)) {
-    throw new Error(`MariaDB daemon not found at ${daemonPath}`);
-  }
-
-  logger.info(`Starting MariaDB from: ${daemonPath}`);
-
-  dbProcess = spawn(daemonPath, [
-    `--datadir=${dataPath}`,
-    '--port=3307',
-    '--skip-networking=0',
-    '--bind-address=127.0.0.1',
-    // 强制使用独立进程运行，不作为服务
-    '--console'
-  ], {
-    cwd: binPath,
-    windowsHide: true,
-  });
-
-  dbProcess.stdout?.on('data', (data) => {
-    const msg = data.toString().trim();
-    if (msg) logger.info(`[DB] ${msg}`);
-  });
-
-  dbProcess.stderr?.on('data', (data) => {
-    const msg = data.toString().trim();
-    if (msg) logger.warn(`[DB-Log] ${msg}`);
-  });
-
-  dbProcess.on('error', (err) => {
-    logger.error(`MariaDB process error: ${err.message}`);
-  });
-
-  dbProcess.on('exit', (code, signal) => {
-    logger.info(`MariaDB process exited with code ${code} and signal ${signal}`);
-    dbProcess = null;
-  });
-
-  // 等待一段时间确保进程启动成功，或者可以通过尝试连接来验证
-  return new Promise((resolve) => {
-    setTimeout(() => {
-      resolve();
-    }, 2000);
-  });
+  // An explicitly configured database belongs to the operator, never to this app.
+  if (process.env.DATABASE_URL || dbProcess) return;
+  await assertPortAvailable(3307);
+  await initDatabase();
+  const tools = getTools();
+  const child = spawn(tools.daemon, [
+    '--no-defaults', `--basedir=${tools.root}`, `--datadir=${getMariaDBDataPath()}`,
+    '--port=3307', '--skip-networking=0', '--bind-address=127.0.0.1', '--console',
+  ], { cwd: tools.root, windowsHide: true });
+  dbProcess = child;
+  child.stdout?.on('data', (data: Buffer) => logger.info(`[DB] ${data.toString().trim()}`));
+  child.stderr?.on('data', (data: Buffer) => logger.warn(`[DB] ${data.toString().trim()}`));
+  child.on('error', () => logger.error('MariaDB 进程无法启动，请检查运行库和日志'));
+  child.once('exit', () => { if (dbProcess === child) dbProcess = null; });
+  await waitForChildReady(child, 'MariaDB', () => probePort(3307));
 }
 
-/**
- * 停止 MariaDB 进程
- */
 export function stopDbProcess(): void {
-  if (dbProcess) {
-    logger.info('Stopping MariaDB process...');
-    dbProcess.kill();
-    dbProcess = null;
-  }
+  dbProcess?.kill();
+  dbProcess = null;
 }
