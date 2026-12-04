@@ -1,27 +1,25 @@
 import 'dotenv/config';
-import net from 'node:net';
+import { Redis } from 'ioredis';
 import { PrismaClient } from '@prisma/client';
 
-/** 用 TCP 探活 Redis，避免依赖 ioredis 的连接重试与事件日志 */
-function probeRedis(url: string, timeoutMs = 1500): Promise<boolean> {
-  return new Promise((resolve) => {
-    let parsed: URL;
-    try {
-      parsed = new URL(url);
-    } catch {
-      resolve(false);
-      return;
-    }
-    const port = Number(parsed.port || 6379);
-    const socket = net.createConnection({ host: parsed.hostname, port });
-    const done = (ok: boolean) => {
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(timeoutMs, () => done(false));
-    socket.once('connect', () => done(true));
-    socket.once('error', () => done(false));
+/** A listening TCP port is not proof of a working authenticated Redis. */
+async function probeRedis(url: string, timeoutMs = 1500): Promise<boolean> {
+  const client = new Redis(url, {
+    lazyConnect: true,
+    connectTimeout: timeoutMs,
+    commandTimeout: timeoutMs,
+    retryStrategy: () => null,
+    maxRetriesPerRequest: 0,
   });
+  client.on('error', () => {});
+  try {
+    await client.connect();
+    return await client.ping() === 'PONG';
+  } catch {
+    return false;
+  } finally {
+    client.disconnect();
+  }
 }
 
 /**
@@ -48,6 +46,10 @@ export default async function globalSetup(ctx: { provide: (key: string, value: u
   const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
   const redisAvailable = await probeRedis(redisUrl);
 
+  if (process.env.DM_REQUIRE_INTEGRATION === 'true' && (!dbAvailable || !redisAvailable)) {
+    throw new Error(`Required integration dependencies unavailable (database=${dbAvailable}, redis=${redisAvailable}); refusing to skip acceptance tests.`);
+  }
+
   ctx.provide('dbAvailable', dbAvailable);
   ctx.provide('redisAvailable', redisAvailable);
 
@@ -58,7 +60,7 @@ export default async function globalSetup(ctx: { provide: (key: string, value: u
   }
   if (!redisAvailable) {
     console.warn(
-      `[integration] Redis 不可用（${redisUrl}），依赖消息总线的集成测试将跳过。启动 Redis：pnpm redis:up（或 docker compose up -d redis）`,
+      '[integration] Redis 连接或认证不可用，依赖消息总线的集成测试将跳过。请检查 REDIS_URL（不输出连接凭据）。',
     );
   }
 }
