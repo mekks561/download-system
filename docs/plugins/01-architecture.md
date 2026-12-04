@@ -40,8 +40,8 @@ Download Manager v3.0.0 完成了 pnpm monorepo 化（`apps/api` + `apps/web` + 
 | 包管理 | pnpm 10.34.6 workspaces | 根 `package.json`、`pnpm-workspace.yaml` |
 | 语言 | TypeScript 6（`^6.0.3`） | `packages/shared/package.json` |
 | 后端 | Express 4 + Prisma 6 + zod 4，端口 **5001** | `apps/api/package.json`、`apps/api/src/server.ts` |
-| 前端 | React 19 + Vite 8，dev 端口 **3000** | `apps/web/package.json`、`apps/web/vite.config.ts` |
-| GM 后台 | React 19，dev 端口 **3100** | `apps/gm-admin/vite.config.ts` |
+| 前端 | React 19 + Vite 8，dev 端口来自根 `.env` 的 `WEB_PORT`（模板默认 3005） | `apps/web/package.json`、`apps/web/vite.config.ts` |
+| GM 后台 | React 19，dev 端口来自根 `.env` 的 `ADMIN_PORT`（模板默认 3006） | `apps/gm-admin/vite.config.ts` |
 | 数据库 | MariaDB lts（MySQL 兼容，Prisma ORM） | `docker-compose.yml`、`.env.example` |
 
 ## 4. 三类插件
@@ -117,7 +117,7 @@ download-manager/
 │       └─ SandboxRunner ── worker_threads.Worker            │
 │                            └─ 插件入口 index.js             │
 │                                                            │
-│  apps/web（React 19，dev :3000）                            │
+│  apps/web（React 19，dev 端口取 .env WEB_PORT）             │
 │   └─ 渲染插件注册的菜单/页面/Widget（UI 贡献）              │
 │                                                            │
 │  MariaDB lts（MySQL 兼容，Prisma）                          │

@@ -94,6 +94,7 @@ services:
       DM_WORKER_IMAGE: ${DM_WORKER_IMAGE:-dm-worker:latest}
       DM_WORKER_NETWORK: ${DM_WORKER_NETWORK:-download-manager_dm-net}
       DM_WORKER_MAX_REPLICAS: ${DM_WORKER_MAX_REPLICAS:-10}
+      WORKER_INTERNAL_PORT: ${WORKER_INTERNAL_PORT:-5002}
       # 下载目录二选一：宿主绝对路径 bind，或 api 与 worker 共享的命名卷。
       DM_WORKER_DOWNLOAD_BIND: ${DM_WORKER_DOWNLOAD_BIND:-}
       DM_WORKER_DOWNLOAD_VOLUME: ${DM_WORKER_DOWNLOAD_VOLUME:-}
@@ -124,7 +125,7 @@ services:
       - redis
     environment:
       NODE_ENV: production
-      PORT: 5002
+      INTERNAL_PORT: ${WORKER_INTERNAL_PORT:-5002}
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
@@ -138,7 +139,7 @@ services:
       WORKER_ID: worker-docker-01
       REGION: CN-North
     ports:
-      - '${WORKER_PORT}:5002'
+      - '${WORKER_PORT:-5002}:${WORKER_INTERNAL_PORT:-5002}'
     volumes:
       # 与 api 共用同一宿主目录（容器内同样是 /app/data/downloads）：
       # worker 落盘的文件可直接被 api 的 /api/fs 浏览、下载与归档逻辑读取。

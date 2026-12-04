@@ -11,12 +11,22 @@
 - **项目结构**：pnpm workspaces monorepo（apps/api + apps/worker + apps/web + apps/gm-admin + apps/desktop + packages/engine + packages/shared + packages/plugin-sdk）
 - **后端 (Master)**：TypeScript + Express 4 + Prisma 6 + MariaDB lts（MySQL 兼容） + Redis 7 + Zod 4
 - **下载节点 (Worker)**：轻量级 Node.js 运行时 + @dm/engine + FFmpeg
-- **前端**：React 19 + Vite 8 + TypeScript 6 + Zod 4（主站端口 3000，GM 后台端口 3100）
+- **前端**：React 19 + Vite 8 + TypeScript 6 + Zod 4（端口见下方「端口约定」）
 - **桌面端**：Electron 32 + 原生 IPC 桥接 + 全局快捷键响应
 - **AI 引擎**：OpenAI (GPT-4o-mini / text-embedding-3-small)
 - **向量检索**：基于 Embedding 的向量语义搜索
 - **实时推送**：基于 Socket.IO + Redis Pub/Sub 的全链路通知
 - **测试**：Vitest 4（api / web / gm-admin / worker / engine / shared / plugin-sdk 均有 test 脚本；desktop 暂无 test script）
+
+### 端口约定
+
+端口以仓库根 `.env` 为唯一来源，文档、本地开发与容器部署都由它派生，不再各自硬编码：
+
+- **本地开发**：Vite dev server 读取 `WEB_PORT` / `ADMIN_PORT`，`/api` 代理读取 `API_PORT`。
+- **容器内固定**：web / admin 的 nginx 监听 `80`，api `5001`，worker `5002`，不随 `.env` 改变。
+- **宿主机映射**：compose 用 `WEB_PORT` / `ADMIN_PORT` / `API_PORT` / `WORKER_PORT` 把上述固定端口映射到宿主（`.env.example` 模板默认 `3005` / `3006` / `5001` / `5002`）。
+
+同时运行容器与本地 dev 时，改其中一方的端口避免冲突。
 
 ## 核心功能 (Industrialization 2.0)
 

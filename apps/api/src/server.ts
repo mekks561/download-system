@@ -32,9 +32,10 @@ DownloadManager.init();
 void initPluginHost();
 
 const PORT = process.env.PORT || 5001;
+const HOST = process.env.HOST || '0.0.0.0';
 
-server.listen(Number(PORT), '0.0.0.0', () => {
-  console.log(`Server running on port ${PORT} (0.0.0.0)`);
+server.listen(Number(PORT), HOST, () => {
+  console.log(`Server running on port ${PORT} (${HOST})`);
   // 下载引擎的运行态在进程内存里，重启后已全部丢失：
   // 把上一轮残留的「下载中」记录回落成 paused，避免出现永远卡住的幽灵任务。
   void recoverInterrupted();

@@ -21,7 +21,14 @@ interface DockerCreateResponse {
 
 const MANAGED_LABEL = 'dm.managed-by=dm-api';
 const AUTO_WORKER_PREFIX = 'worker-auto-';
-const DOCKER_WORKER_PORT = 5002;
+const configuredWorkerPort = process.env.WORKER_INTERNAL_PORT;
+if (configuredWorkerPort !== undefined && !/^\d+$/.test(configuredWorkerPort)) {
+  throw new Error('WORKER_INTERNAL_PORT must be an integer between 1 and 65535');
+}
+const DOCKER_WORKER_PORT = Number(configuredWorkerPort ?? 5002);
+if (!Number.isInteger(DOCKER_WORKER_PORT) || DOCKER_WORKER_PORT < 1 || DOCKER_WORKER_PORT > 65_535) {
+  throw new Error('WORKER_INTERNAL_PORT must be an integer between 1 and 65535');
+}
 const MAX_AUTO_WORKERS = positiveInt(process.env.DM_WORKER_MAX_REPLICAS, 10);
 const MAX_SCALE_UP_PER_ROUND = 3;
 const MAX_SCALE_DOWN_PER_ROUND = 5;

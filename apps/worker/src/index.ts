@@ -13,7 +13,14 @@ dotenv.config();
 
 const workerId = process.env.WORKER_ID || `worker-${uuidv4().split('-')[0]}`;
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
-const internalPort = parseInt(process.env.INTERNAL_PORT || '5002', 10);
+const internalPortValue = process.env.INTERNAL_PORT;
+if (!internalPortValue || !/^\d+$/.test(internalPortValue)) {
+  throw new Error('INTERNAL_PORT must be explicitly configured as an integer between 1 and 65535');
+}
+const internalPort = Number(internalPortValue);
+if (!Number.isInteger(internalPort) || internalPort < 1 || internalPort > 65_535) {
+  throw new Error('INTERNAL_PORT must be an integer between 1 and 65535');
+}
 
 async function bootstrap() {
   // fail-fast：生产环境缺 INTERNAL_SECRET 时直接拒绝启动，避免内部接口回退到公开默认密钥。
@@ -27,7 +34,7 @@ async function bootstrap() {
 
   redis.on('error', (err) => {
     // 仅在初次连接失败后静默，避免日志洪泛
-    if ((err as any).code === 'ECONNREFUSED') {
+    if ((err as NodeJS.ErrnoException).code === 'ECONNREFUSED') {
       console.warn('[Worker] Redis 连接被拒绝，将按策略重试或保持离线模式');
     } else {
       console.error('[Worker] Redis 客户端错误:', err);

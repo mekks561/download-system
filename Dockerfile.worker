@@ -5,7 +5,7 @@
 FROM dm-deps:latest
 
 ENV NODE_ENV=production \
-    PORT=5002
+    INTERNAL_PORT=5002
 
 WORKDIR /app
 

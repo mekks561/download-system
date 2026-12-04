@@ -1,10 +1,16 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
+import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(async () => {
+export default defineConfig(async ({ mode }) => {
   const { visualizer } = await import('rollup-plugin-visualizer');
+  // 端口唯一来源是仓库根 .env；Vite 的根目录在 apps/web，需要显式指定 envDir。
+  const envDir = fileURLToPath(new URL('../..', import.meta.url));
+  const env = loadEnv(mode, envDir, '');
+  const webPort = Number(process.env.WEB_PORT || env.WEB_PORT || 3005);
+  const apiPort = Number(process.env.API_PORT || env.API_PORT || 5001);
 
   return {
     plugins: [
@@ -108,11 +114,11 @@ export default defineConfig(async () => {
       tsconfigPaths: true,
     },
     server: {
-      port: 3000,
+      port: webPort,
       open: true,
       proxy: {
         '/api': {
-          target: 'http://127.0.0.1:5001',
+          target: `http://127.0.0.1:${apiPort}`,
           changeOrigin: true,
         },
       },
