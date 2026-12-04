@@ -151,7 +151,7 @@ export class PluginHost {
   async toggle(id: string, enabled: boolean): Promise<void> {
     await this.ensureEntries();
     const entry = this.entries[id];
-    if (!entry) throw new Error(`插件 ${id} 不存在`);
+    if (!entry) throw new AppError('NOT_FOUND', 404, `插件 ${id} 不存在`);
 
     if (entry.enabled === enabled) return;
 

@@ -1325,26 +1325,22 @@ export function buildOpenApiDocument() {
         404: err(404),
       },
     },
-    {
-      method: 'post',
-      path: '/api/plugins/{id}/enable',
+    ...(['enable', 'disable'] as const).map((action) => ({
+      method: 'post' as const,
+      path: `/api/plugins/{id}/${action}`,
       tags: ['Plugins'],
-      summary: '启用插件（v3.1.0 未实现，固定 501）',
-      description:
-        '市场骨架语义保留：v3.1.0 请直接编辑 installed.json 的 enabled 字段，' +
-        '启用/禁用交互随 v3.2.0 市场前端落地；当前统一返回 501 NOT_IMPLEMENTED。',
+      summary: action === 'enable' ? '启用已安装插件（仅管理员）' : '禁用已安装插件（仅管理员）',
+      description: '调用 PluginHost.toggle，即时变更宿主运行状态并持久化 installed.json。',
       security: withAuth,
       parameters: [pluginIdParam('插件 ID')],
       responses: {
-        501: {
-          description: '未实现（NOT_IMPLEMENTED）：v3.1.0 市场骨架',
-          content: {
-            [JSON_MEDIA]: { schema: { $ref: '#/components/schemas/ApiError' } },
-          },
-        },
+        200: ok(z.object({ id: z.string(), enabled: z.boolean() }), '插件状态已更新').config,
+        400: err(400),
         401: err(401),
+        403: err(403),
+        404: err(404),
       },
-    },
+    })),
 
     // ================= Storage（服务端目录浏览，仅管理员）=================
     {

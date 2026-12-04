@@ -3,11 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { ApiSuccessSchema } from '@dm/shared';
-import { auth } from '../middleware/auth.js';
+import { auth, requireAdmin } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { AppError } from '../utils/errors.js';
 import { resolvePluginsDir } from '../plugins/paths.js';
+import { pluginHost } from '../config/plugin-host.js';
+import type { PluginHost } from '../plugins/PluginHost.js';
 
 /**
  * 插件市场路由骨架（S4 Task 12）。
@@ -71,6 +73,7 @@ async function readPluginManifest(pluginsDir: string, id: string): Promise<Recor
 export function createPluginsRouter(
   pluginsDir: string = resolvePluginsDir(),
   installedJsonPath: string = path.join(pluginsDir, 'installed.json'),
+  lifecycleHost: Pick<PluginHost, 'toggle'> = pluginHost,
 ): Router {
   const router = Router();
 
@@ -121,14 +124,28 @@ export function createPluginsRouter(
     }),
   );
 
-  // POST /api/plugins/:id/enable — v3.1.0 市场骨架，启用走 installed.json（响应码 501 已在 openapi 文档化）
-  router.post('/:id/enable', validate(IdParamSchema, 'params'), () => {
-    throw new AppError(
-      'NOT_IMPLEMENTED',
-      501,
-      'v3.1.0 市场骨架：请直接编辑 installed.json，启用流程随 v3.2.0 市场前端落地',
-    );
-  });
+  // 插件执行服务端代码，只允许管理员更改运行状态。
+  router.post(
+    '/:id/enable',
+    requireAdmin,
+    validate(IdParamSchema, 'params'),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      await lifecycleHost.toggle(id, true);
+      envelope(res, { id, enabled: true });
+    }),
+  );
+
+  router.post(
+    '/:id/disable',
+    requireAdmin,
+    validate(IdParamSchema, 'params'),
+    asyncHandler(async (req, res) => {
+      const { id } = req.params as { id: string };
+      await lifecycleHost.toggle(id, false);
+      envelope(res, { id, enabled: false });
+    }),
+  );
 
   return router;
 }

@@ -81,13 +81,13 @@ v3.1.0 不做远程下载：从本地 `plugins/<id>/` 解析 manifest 并返回�
 
 返回 `plugins/installed.json`（本迭代新增）当前内容（schema 见 `04-lifecycle.md` §7），含各插件的 `state` 与 `lastError`。
 
-### 4.5 `POST /api/plugins/:id/enable` — 骨架（501）
+### 4.5 `POST /api/plugins/:id/enable` — 管理员启用
 
-设计语义：置 `enabled: true`，插件在下次宿主启动时加载（即时加载为开放问题，`04-lifecycle.md` §10）。**v3.1.0 返回 `501 NOT_IMPLEMENTED`**，提示直接编辑 `installed.json`。
+需要主站管理员身份，调用 `PluginHost.toggle(id, true)`，即时加载并持久化安装状态。成功返回 `200` 信封，data 为 `{ id, enabled: true }`；未登录 `401`、普通用户 `403`、插件未安装 `404 NOT_FOUND`。
 
-### 4.6 `POST /api/plugins/:id/disable` / `DELETE /api/plugins/:id` — 骨架
+### 4.6 `POST /api/plugins/:id/disable` — 管理员停用
 
-设计语义：disable 立即停用（走 `04-lifecycle.md` §4.4）并置 `enabled: false`；DELETE 走 §4.5 卸载流程（停用 → 删目录 → 移除登记）。**v3.1.0 未实现**，随后续版本的市场前端一并落地。
+需要主站管理员身份，调用 `PluginHost.toggle(id, false)`，即时停用并持久化安装状态。成功返回 `200` 信封，data 为 `{ id, enabled: false }`；错误码同 enable。主站 `DELETE /api/plugins/:id` 尚未实现，卸载使用 GM 插件管理接口。
 
 ### 4.7 实现状态速查
 
@@ -97,8 +97,8 @@ v3.1.0 不做远程下载：从本地 `plugins/<id>/` 解析 manifest 并返回�
 | `GET /registry/:id` | ✅ 本地 manifest | 远程详情 + 版本列表 |
 | `POST /install` | ✅ 本地解析返回 manifest | 远程下载 + 签名校验 |
 | `GET /installed` | ✅ | — |
-| `POST /:id/enable` | 501 骨架 | 即时生效 |
-| `POST /:id/disable` | 骨架 | 即时停用 |
+| `POST /:id/enable` | 已实现（工作区） | 管理员即时生效 |
+| `POST /:id/disable` | 已实现（工作区） | 管理员即时停用 |
 | `DELETE /:id` | 骨架 | 完整卸载流程 |
 
 ## 5. 后续版本路线（未排期）
