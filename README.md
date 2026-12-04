@@ -71,6 +71,8 @@
 
 ### 🖥️ 桌面客户端 (Desktop Shell)
 
+> **发布状态：桌面独立安装包已生成，但尚未完成干净 Windows 安装与业务链路验收。** 准备目录和打包目录均已通过真实 MariaDB 初始化、8 个迁移、Prisma 读写与重启保留；桌面 API 仍需要可连接的 Redis，安装包尚未签名。步骤见 [桌面打包与启动](docs/desktop-packaging.md)。
+
 桌面端提供了比浏览器更强大的原生集成体验：
 - **单实例运行**: 防止多次启动冲突，自动激活已有窗口。
 - **状态记忆**: 自动记住窗口大小和位置。
@@ -124,7 +126,7 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d
 pnpm test
 ```
 
-- **测试基线**：`apps/api`、`apps/worker`、`packages/engine` 均已接入 vitest，`pnpm test` 会递归执行。除既有 API 单测与集成测试外，已覆盖容器伸缩参数与归属回收（cluster-controller）、归档动作（file-archive）、存储水位与迁移预算（storage-balancer）、文件搬运校验（file-transfer）以及 BT 禁用行为（torrent-engine）。
+- **测试基线**：`apps/api`、`apps/worker`、`packages/engine` 均已接入 vitest，`pnpm test` 会递归执行。除既有 API 单测与集成测试外，已覆盖容器伸缩参数与归属回收（cluster-controller）、归档动作（file-archive）、存储水位与迁移预算（storage-balancer）、文件搬运校验（file-transfer）以及 HTTP 下载引擎回归；BT / 磁力 / 种子能力已从当前版本移除。
 - **类型检查**：`pnpm typecheck`，worker 与 engine 也已纳入。
 
 > 集成测试依赖数据库：`pnpm db:up` 未启动时，涉及数据库的套件会自动跳过（不会让测试崩溃）；纯单元测试照常执行。依赖扫描请用 `pnpm audit --registry=https://registry.npmjs.org`（npmmirror 镜像不支持 audit 端点，会漏报）。
@@ -134,6 +136,8 @@ pnpm test
 ```bash
 pnpm lint
 ```
+
+前端入口与依赖核查：`pnpm audit:web`（已接入 CI）；范围及保留模块见 [前端入口核查](docs/frontend-entrypoints.md)。
 
 ## 🏗️ 项目结构
 
