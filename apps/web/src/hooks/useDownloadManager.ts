@@ -146,7 +146,7 @@ export const useDownloadManager = () => {
 
   /** 新建下载任务（创建后为 pending，需再调 startDownload 才真正开始拉取） */
   const addDownload = useCallback(
-    async (url: string, filename?: string, priority: Priority = 'normal', metadata?: Record<string, any>): Promise<string | null> => {
+    async (url: string, filename?: string, priority: Priority = 'normal', metadata?: Record<string, unknown>): Promise<string | null> => {
       const resp = await DownloadApiService.createDownload({ url, filename, metadata });
       const created = resp.data as unknown as ApiDownloadRow | undefined;
       if (!resp.success || !created) {

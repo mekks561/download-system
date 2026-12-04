@@ -16,9 +16,9 @@ export const serializeUser = (r: Prisma.UserGetPayload<Record<string, never>>): 
 
 export const serializeDownload = (r: Prisma.DownloadGetPayload<Record<string, never>>): Download => {
   const { metadata } = r;
-  let typedMetadata: Record<string, any> | undefined;
+  let typedMetadata: Record<string, unknown> | undefined;
   if (metadata !== null && metadata !== undefined && typeof metadata === 'object' && !Array.isArray(metadata)) {
-    typedMetadata = metadata as Record<string, any>;
+    typedMetadata = metadata;
   }
   return {
     id: r.id,

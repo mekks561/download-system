@@ -32,6 +32,8 @@ export interface UseSearchOptions {
   aiResults?: { id: string | number; score: number }[];
 }
 
+const EMPTY_AI_RESULTS: NonNullable<UseSearchOptions['aiResults']> = [];
+
 export interface SearchSuggestion {
   type: 'history' | 'preset' | 'filename' | 'url' | 'field';
   value: string;
@@ -133,7 +135,7 @@ export function useSearch<T>(
     presetsStorageKey = 'searchPresets',
     syncWithUrl = false,
     initialFilters,
-    aiResults = []
+    aiResults = EMPTY_AI_RESULTS
   } = options;
 
   interface HistoryState {
@@ -705,7 +707,7 @@ const { isSearching, debouncedKeyword } = searchState;
     });
 
     return { filteredData: result, matches: foundMatches };
-  }, [data, debouncedKeyword, filters]);
+  }, [data, debouncedKeyword, filters, aiResults]);
 
   // 导出结果
   const exportResults = useCallback((format: 'json' | 'csv'): string => {

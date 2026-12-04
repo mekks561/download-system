@@ -227,7 +227,7 @@ const DownloadItemComponent: React.FC<DownloadItemProps> = ({
                     variant="outline"
                     size="icon"
                     onClick={() => {
-                      const fullPath = item.metadata?.fullPath as string | undefined;
+                      const fullPath = item.metadata?.fullPath;
                       if (fullPath) window.dm.file.showInFolder(fullPath);
                     }}
                     className="touch-friendly"

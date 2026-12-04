@@ -21,8 +21,13 @@ export interface DownloadItem {
     aiConfidence?: number;
     aiReason?: string;
     aiClassifiedAt?: string;
+    aiDiagnosis?: string;
+    aiSolution?: string;
+    healingStatus?: string;
+    healedAt?: string;
+    fullPath?: string;
     workerId?: string;
-    [key: string]: any;
+    [key: string]: unknown;
   };
 }
 

@@ -25,7 +25,7 @@ export interface TaskDispatchPayload {
   url: string;
   protocol: 'http' | 'magnet' | 'torrent';
   filename?: string;
-  metadata?: any;
+  metadata?: unknown;
   limits?: {
     speed?: number;
   };

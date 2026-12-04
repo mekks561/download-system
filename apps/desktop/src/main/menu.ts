@@ -1,11 +1,11 @@
-import { app, Menu, shell, dialog } from 'electron';
+import { app, Menu, shell, dialog, type MenuItemConstructorOptions } from 'electron';
 import { showMainWindow, showAdminWindow } from './windows.js';
 import { config } from './config.js';
 
 export function createApplicationMenu() {
   const isMac = process.platform === 'darwin';
 
-  const template: any = [
+  const template = [
     // { role: 'appMenu' }
     ...(isMac
       ? [
@@ -121,7 +121,7 @@ export function createApplicationMenu() {
         }
       ]
     }
-  ];
+  ] as MenuItemConstructorOptions[];
 
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);

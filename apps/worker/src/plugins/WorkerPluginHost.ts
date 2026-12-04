@@ -51,11 +51,11 @@ export class WorkerPluginHost {
       const entryFile = manifest.entry || 'index.js';
       const pluginPath = path.join(pluginDir, entryFile);
 
-      const runner = new SandboxRunner(pluginPath, manifest, (method: string, args: any[]) =>
+      const runner = new SandboxRunner(pluginPath, manifest, (method: string, args: unknown[]) =>
         this.handleHostCall(pluginId, manifest, runner, method, args),
       );
 
-      const unsubscribeError = runner.onError((err: any) => {
+      const unsubscribeError = runner.onError((err: unknown) => {
         console.error(`[WorkerPluginHost] 插件 ${pluginId} 运行异常:`, err);
         void this.unloadPlugin(pluginId);
       });
@@ -68,13 +68,13 @@ export class WorkerPluginHost {
     }
   }
 
-  async invoke(pluginId: string, method: string, args: any[]) {
+  async invoke(pluginId: string, method: string, args: unknown[]) {
     const loaded = this.loaded.get(pluginId);
     if (!loaded) throw new Error(`插件 ${pluginId} 未加载`);
     loaded.runner.invokeCustom(method, args);
   }
 
-  async broadcast(event: string, payload: any) {
+  async broadcast(event: string, payload: unknown) {
     for (const { runner } of this.loaded.values()) {
       await runner.broadcast(event, payload);
     }

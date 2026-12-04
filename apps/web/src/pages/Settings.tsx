@@ -60,7 +60,8 @@ const Settings: React.FC = () => {
         });
         
         // 同步主题到全局 store
-        if (baseSettings.theme !== theme) {
+        const currentTheme = useAppStore.getState().theme;
+        if (baseSettings.theme !== currentTheme) {
           setTheme(baseSettings.theme);
         }
       } catch (error) {

@@ -26,6 +26,6 @@ declare global {
   interface Window {
     dm: IDmAPI;
     /** @deprecated Use dm instead */
-    electronAPI: any;
+    electronAPI: unknown;
   }
 }

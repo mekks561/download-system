@@ -39,7 +39,7 @@ export const csrfProtection = (req: Request, res: Response, next: NextFunction) 
   // 公开分享接口仅凭 token 访问，不依赖 Cookie 会话，无 CSRF 可利用面
   if (req.path.startsWith('/api/public/')) return next();
 
-  doubleCsrfProtection(req, res, (err: any) => {
+  doubleCsrfProtection(req, res, (err: unknown) => {
     if (err) {
       return res.status(403).json({
         success: false,

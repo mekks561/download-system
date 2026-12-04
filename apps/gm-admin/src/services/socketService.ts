@@ -47,12 +47,10 @@ class SocketService {
 
     this.socket.on('connect', () => {
       this.isConnected = true;
-      console.log('[GM-Socket] Connected to server');
     });
 
     this.socket.on('disconnect', () => {
       this.isConnected = false;
-      console.log('[GM-Socket] Disconnected from server');
     });
 
     this.socket.on('systemLog', (data: SystemLogEvent) => {

@@ -517,7 +517,7 @@ export class WorkflowEngine {
         // 注：当前 DownloadItem 类型暂无 tags 字段，此处预留逻辑或通过 metadata 扩展
         const tags = (action.config.tags as string[]) || [];
         if (download && tags.length > 0) {
-          console.log(`[Workflow] 为任务 ${download.id} 添加标签: ${tags.join(', ')}`);
+          // 当前 DownloadItem 类型暂无 tags 字段，此分支仅保留工作流动作占位。
         }
         break;
       }
@@ -590,7 +590,6 @@ export class WorkflowEngine {
 
       case 'auto_sort': {
         // 自动排序逻辑：通常由 UI 层处理，此处可触发 store 的某种排序状态
-        console.log('[Workflow] 触发自动排序');
         break;
       }
 

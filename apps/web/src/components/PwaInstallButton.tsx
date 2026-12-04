@@ -8,19 +8,13 @@ const PwaInstallButton: React.FC = () => {
   const { t } = useTranslation();
 
   useEffect(() => {
-    const checkInstallable = () => {
-      // We can't directly check if it's installable, but we can check if it's already standalone
-      if (!PwaService.isStandalone()) {
-        // If not standalone, we listen for the event via PwaService
-        // But the event might have already fired. 
-        // In a real app, you'd use a more robust state management for this.
-        const handlePrompt = () => setShowInstall(true);
-        window.addEventListener('beforeinstallprompt', handlePrompt);
-        return () => window.removeEventListener('beforeinstallprompt', handlePrompt);
-      }
-    };
-
-    void checkInstallable();
+    if (PwaService.isStandalone()) return;
+    // If not standalone, we listen for the event via PwaService
+    // But the event might have already fired.
+    // In a real app, you'd use a more robust state management for this.
+    const handlePrompt = () => setShowInstall(true);
+    window.addEventListener('beforeinstallprompt', handlePrompt);
+    return () => window.removeEventListener('beforeinstallprompt', handlePrompt);
   }, []);
 
   const handleInstall = async () => {

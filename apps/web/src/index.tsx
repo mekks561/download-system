@@ -17,7 +17,7 @@ registerSW({
     }
   },
   onOfflineReady() {
-    console.log('App ready to work offline');
+    // App shell is ready for offline use; no user-facing action needed.
   },
 });
 

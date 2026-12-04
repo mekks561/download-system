@@ -99,12 +99,12 @@ export class SandboxRunner {
   }
 
   /** 触发插件自定义方法 */
-  invokeCustom(method: string, args: any[]): void {
+  invokeCustom(method: string, args: unknown[]): void {
     this.worker.postMessage({ type: 'invoke', kind: 'custom', method, args });
   }
 
   /** 发送异步调用的响应回 worker */
-  sendResponse(callbackId: string, payload: any): void {
+  sendResponse(callbackId: string, payload: Record<string, unknown>): void {
     this.worker.postMessage({ type: 'response', callbackId, ...payload });
   }
 

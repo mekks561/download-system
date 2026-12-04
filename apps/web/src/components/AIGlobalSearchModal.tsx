@@ -54,16 +54,21 @@ export const AIGlobalSearchModal: React.FC<AIGlobalSearchModalProps> = ({
   }, [query, handleSearch]);
 
   useEffect(() => {
-    if (isOpen) {
-      setTimeout(() => searchInputRef.current?.focus(), 100);
-    } else {
+    if (!isOpen) return;
+    const timer = setTimeout(() => searchInputRef.current?.focus(), 100);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
       setQuery('');
       setResults([]);
     }
-  }, [isOpen]);
+    onClose();
+  };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[600px] p-0 overflow-hidden border-none shadow-2xl bg-white/95 backdrop-blur-xl">
         <DialogHeader className="p-4 border-b bg-gray-50/50">
           <div className="flex items-center gap-3">

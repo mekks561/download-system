@@ -12,19 +12,16 @@ export class PwaService {
       e.preventDefault();
       // Stash the event so it can be triggered later.
       this.deferredPrompt = e as BeforeInstallPromptEvent;
-      console.log('PWA: beforeinstallprompt event captured');
     });
 
     window.addEventListener('appinstalled', () => {
       // Log install to analytics
-      console.log('PWA: App installed');
       this.deferredPrompt = null;
     });
   }
 
   static async installApp() {
     if (!this.deferredPrompt) {
-      console.log('PWA: No install prompt available');
       return false;
     }
 
@@ -33,7 +30,6 @@ export class PwaService {
 
     // Wait for the user to respond to the prompt
     const { outcome } = await this.deferredPrompt.userChoice;
-    console.log(`PWA: User response to install prompt: ${outcome}`);
 
     // We've used the prompt, and can't use it again, throw it away
     this.deferredPrompt = null;
@@ -42,7 +38,6 @@ export class PwaService {
 
   static async requestNotificationPermission() {
     if (!('Notification' in window)) {
-      console.log('PWA: This browser does not support desktop notification');
       return false;
     }
 

@@ -122,9 +122,10 @@ export class InternalServerService {
 
               res.writeHead(200, { 'Content-Type': 'application/json' });
               res.end(JSON.stringify({ success: true, message: `Plugin ${pluginId} synced` }));
-            } catch (err: any) {
+            } catch (err) {
+              const message = err instanceof Error ? err.message : String(err);
               res.writeHead(500, { 'Content-Type': 'application/json' });
-              res.end(JSON.stringify({ error: err.message }));
+              res.end(JSON.stringify({ error: message }));
             }
           });
         } else if (req.method === 'DELETE') {
@@ -136,9 +137,10 @@ export class InternalServerService {
             }
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify({ success: true, message: `Plugin ${pluginId} uninstalled` }));
-          } catch (err: any) {
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
             res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: err.message }));
+            res.end(JSON.stringify({ error: message }));
           }
         } else {
           res.writeHead(405);
@@ -153,9 +155,10 @@ export class InternalServerService {
             const result = await this.handlePluginHook(taskType, args);
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(result));
-          } catch (err: any) {
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
             res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: err.message }));
+            res.end(JSON.stringify({ error: message }));
           }
         });
       } else if (pathname === '/internal/purge-file' && req.method === 'POST') {
@@ -226,12 +229,13 @@ export class InternalServerService {
     });
   }
 
-  private async handlePluginHook(taskType: string, args: any): Promise<any> {
+  private async handlePluginHook(taskType: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     console.log(`[InternalServer] Handling plugin hook: ${taskType}`);
     
     switch (taskType) {
       case 'VIDEO_PREVIEW': {
-        const { filename, taskId } = args;
+        const filename = String(args.filename ?? '');
+        const taskId = String(args.taskId ?? '');
         const filePath = join(this.downloadRoot, filename);
         const outputDir = join(this.downloadRoot, '.previews', taskId);
         const outputPath = join(outputDir, 'thumb.jpg');
@@ -240,7 +244,7 @@ export class InternalServerService {
         
         mkdirSync(outputDir, { recursive: true });
 
-        return new Promise((resolve, reject) => {
+        return new Promise<Record<string, unknown>>((resolve, reject) => {
           ffmpeg(filePath)
             .screenshots({
               timestamps: ['10%'],
@@ -259,13 +263,13 @@ export class InternalServerService {
         });
       }
       case 'LIST_ARCHIVE': {
-        const { filename } = args;
+        const filename = String(args.filename ?? '');
         const filePath = join(this.downloadRoot, filename);
         if (!existsSync(filePath)) throw new Error(`文件不存在: ${filename}`);
 
         const zip = new AdmZip(filePath);
         const entries = zip.getEntries();
-        const files = entries.map((entry: any) => ({
+        const files = entries.map((entry) => ({
           path: entry.entryName,
           size: entry.header.size,
           isDirectory: entry.isDirectory
@@ -274,7 +278,9 @@ export class InternalServerService {
         return { success: true, files };
       }
       case 'RUN_PLUGIN_METHOD': {
-        const { pluginId, method, args: methodArgs } = args;
+        const pluginId = String(args.pluginId ?? '');
+        const method = String(args.method ?? '');
+        const methodArgs = Array.isArray(args.args) ? args.args : [];
         await this.pluginHost.invoke(pluginId, method, methodArgs);
         return { success: true };
       }
