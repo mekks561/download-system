@@ -10,14 +10,12 @@
 # 构建顺序（重要）：Dockerfile.sys → Dockerfile.deps → docker compose build
 #   docker build -f Dockerfile.sys -t dm-sys:latest .
 #
-# 三个坑（原 Dockerfile.deps 注释沿用，均实测确认）：
-#   1. node:alpine 现为 v26.10.0，**已移除 Corepack**（`corepack: not found`），
-#      只能用 npm 装 pnpm，且须与 packageManager 字段同版本（10.34.6）。
+# 运行时锁定到 .node-version 对应的 Node 26 LTS 补丁版；pnpm 也按 packageManager 锁定。
 #   2. 容器 bridge 的 EnableIPv6=false，但 DNS 可能先返回 AAAA → Node 连 IPv6 会静默挂起。
 #      NODE_OPTIONS=--dns-result-order=ipv4first 强制 IPv4 优先。
 #   3. npmmirror 的 audit 端点在部分网络下不可用，且该 CDN 在本机实测被限速；
 #      华为源实测 6.5 MB/s，作为 registry 唯一来源。
-FROM node:alpine
+FROM node:26.14.0-alpine
 
 ENV NODE_OPTIONS=--dns-result-order=ipv4first
 

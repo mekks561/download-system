@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
@@ -32,6 +32,7 @@ jobs:
       - name: Regression guards
         run: |
           bash scripts/check-no-forwardref.sh
+          pnpm audit:web
 
       - name: Generate Prisma client
         run: pnpm --filter api exec prisma generate
@@ -40,7 +41,10 @@ jobs:
         run: pnpm -r typecheck
 
       - name: Lint
-        run: pnpm -r lint
+        run: pnpm -r lint --max-warnings 0
+
+      - name: Build workspace (including desktop preload)
+        run: pnpm -r build
 
       - name: OpenAPI drift guard
         run: |
@@ -81,6 +85,7 @@ jobs:
       # 集成测试所需的运行时配置（CI 无 .env，由 workflow 注入）
       DATABASE_URL: mysql://root:ci_root_password@127.0.0.1:3306/download_manager_test
       REDIS_URL: redis://127.0.0.1:6379
+      DM_REQUIRE_INTEGRATION: 'true'
       JWT_SECRET: ci-only-jwt-secret-at-least-32-characters-long
 
     steps:
@@ -92,7 +97,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
@@ -119,7 +124,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
