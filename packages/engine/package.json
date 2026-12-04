@@ -10,14 +10,11 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "throttle": "^1.0.3",
-    "webtorrent": "^3.0.21",
-    "magnet-uri": "^7.0.10"
+    "throttle": "^1.0.3"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/throttle": "^1.0.5",
-    "@types/webtorrent": "^3.0.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.11"
   }

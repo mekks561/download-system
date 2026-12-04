@@ -22,8 +22,7 @@
     "dotenv": "^16.4.1",
     "fluent-ffmpeg": "^2.1.3",
     "ioredis": "^5.4.1",
-    "uuid": "^14.0.3",
-    "webtorrent": "^3.0.21"
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.8",

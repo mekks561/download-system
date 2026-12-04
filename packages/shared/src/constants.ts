@@ -8,3 +8,6 @@ export const REDIS_CHANNELS = {
 } as const;
 
 export const WORKER_TTL = 30; // 30 seconds for heartbeat expiration
+
+export const BT_DISABLED_MESSAGE =
+  'BT 下载（磁力链接/种子文件）在当前版本不支持，请使用 HTTP/HTTPS 直链';

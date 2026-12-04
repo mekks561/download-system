@@ -1,7 +1,6 @@
 ﻿import { detectProtocol, isBtProtocol, BT_DISABLED_MESSAGE } from '../utils/protocol.js';
 import * as downloadService from './download.service.js';
 import * as httpEngine from './download-engine.service.js';
-import * as torrentEngine from './torrent-engine.service.js';
 import { getDiskUsage } from './resource.service.js';
 import { AppError } from '../utils/errors.js';
 import { workerManager } from './worker-manager.service.js';
@@ -120,6 +119,9 @@ export class DownloadManager {
    */
   static async pause(id: number, userId: number) {
     const download = await downloadService.getDownloadById(id, userId);
+    if (isBtProtocol(detectProtocol(download.url))) {
+      throw new AppError('BT_DISABLED', 400, BT_DISABLED_MESSAGE);
+    }
     const metadata = (download.metadata ?? {}) as TaskMetadata;
 
     if (metadata.workerId) {
@@ -128,12 +130,7 @@ export class DownloadManager {
       return;
     }
 
-    const protocol = detectProtocol(download.url);
-    if (isBtProtocol(protocol)) {
-      await torrentEngine.pauseTorrent(id, userId);
-    } else {
-      await httpEngine.pause(id, userId);
-    }
+    await httpEngine.pause(id, userId);
   }
 
   /**
@@ -141,6 +138,9 @@ export class DownloadManager {
    */
   static async cancel(id: number, userId: number) {
     const download = await downloadService.getDownloadById(id, userId);
+    if (isBtProtocol(detectProtocol(download.url))) {
+      throw new AppError('BT_DISABLED', 400, BT_DISABLED_MESSAGE);
+    }
     const metadata = (download.metadata ?? {}) as TaskMetadata;
 
     if (metadata.workerId) {
@@ -149,12 +149,7 @@ export class DownloadManager {
       return;
     }
 
-    const protocol = detectProtocol(download.url);
-    if (isBtProtocol(protocol)) {
-      await torrentEngine.cancelTorrent(id, userId);
-    } else {
-      await httpEngine.cancel(id, userId);
-    }
+    await httpEngine.cancel(id, userId);
   }
 
   /**
@@ -188,9 +183,7 @@ export class DownloadManager {
     }
 
     const protocol = detectProtocol(existing.url);
-    if (isBtProtocol(protocol)) {
-      await torrentEngine.cancelTorrent(id, userId).catch(() => undefined);
-    } else {
+    if (!isBtProtocol(protocol)) {
       await httpEngine.cancel(id, userId).catch(() => undefined);
       if (filename) {
         httpEngine.purgeDownloadFiles(filename);

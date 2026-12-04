@@ -5,7 +5,6 @@ import { AppError } from '../utils/errors.js';
 import { pluginHost } from '../config/plugin-host.js';
 import { taskObserver } from './task-observer.service.js';
 import * as engine from './download-engine.service.js';
-import * as torrentEngine from './torrent-engine.service.js';
 import * as resource from './resource.service.js';
 import * as ai from './ai.service.js';
 import { emitSystemNotification } from '../config/socket.js';
@@ -590,11 +589,6 @@ export async function updateAppSetting(key: string, value: unknown) {
     create: { key, value: JSON.stringify(value) },
     update: { value: JSON.stringify(value) },
   });
-
-  // 如果更新的是下载配置，联动更新 BT 引擎的运行时限速
-  if (key === 'download.config') {
-    void torrentEngine.applyGlobalSpeedLimit();
-  }
 
   return {
     key: row.key,

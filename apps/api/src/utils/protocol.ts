@@ -28,9 +28,4 @@ export function isBtProtocol(protocol: Protocol): boolean {
   return protocol === 'magnet' || protocol === 'torrent';
 }
 
-/**
- * BT 下线期间的统一提示。webtorrent 依赖 node-datachannel 原生绑定，
- * 当前 alpine 镜像没有可用构建，磁力/种子任务无法真正下载。
- */
-export const BT_DISABLED_MESSAGE =
-  'BT 下载（磁力链接/种子文件）在当前版本不支持，请使用 HTTP/HTTPS 直链';
+export { BT_DISABLED_MESSAGE } from '@dm/shared';
