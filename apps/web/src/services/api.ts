@@ -1,15 +1,20 @@
 import axios, { AxiosError, AxiosResponse } from 'axios';
 import { z } from 'zod';
 import { ApiSuccessSchema, ApiErrorSchema } from '@dm/shared';
+import { clearCsrfToken, getCsrfToken } from './csrf';
 
-export const api = axios.create({ baseURL: '/api', timeout: 30000 });
+const API_BASE_URL = window.dm?.env.apiUrl || '/api';
+export const api = axios.create({ baseURL: API_BASE_URL, timeout: 30000, withCredentials: true });
 
 // 请求拦截器：有令牌就带上（与 ApiClient 同一套约定——主站 token 存 localStorage，
 // 走 Authorization: Bearer）。没有令牌时不加头，公开端点（health / setup-status 等）
 // 因此不受影响；鉴权端点则统一由后端按 401 拒绝，不需要各 service 自己拼头。
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
   const token = localStorage.getItem('token');
   if (token) config.headers.Authorization = `Bearer ${token}`;
+  if (!['get', 'head', 'options'].includes(config.method?.toLowerCase() || 'get')) {
+    config.headers['x-csrf-token'] = await getCsrfToken(API_BASE_URL);
+  }
   return config;
 });
 
@@ -25,6 +30,7 @@ api.interceptors.response.use(
     const parsed = ApiErrorSchema.safeParse(axiosErr.response?.data);
     if (parsed.success) {
       const { code, message, details } = parsed.data.error;
+      if (axiosErr.response?.status === 403 && code === 'CSRF_ERROR') clearCsrfToken(API_BASE_URL);
       return Promise.reject(Object.assign(new Error(message), { code, details }));
     }
     return Promise.reject(err instanceof Error ? err : new Error(String(err)));

@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosResponse, AxiosError } from 'axios';
+import { clearCsrfToken, getCsrfToken } from './csrf';
 
 const API_BASE_URL = window.dm?.env.apiUrl || (import.meta.env.VITE_API_URL as string | undefined) || '/api';
 
@@ -19,9 +20,6 @@ export interface PaginatedResponse<T = unknown> {
 
 class ApiClient {
   private axiosInstance: AxiosInstance;
-  private csrfToken: string | null = null;
-  private isFetchingCsrf = false;
-  private csrfSubscribers: Array<(token: string) => void> = [];
 
   constructor() {
     this.axiosInstance = axios.create({
@@ -36,29 +34,6 @@ class ApiClient {
     this.setupInterceptors();
   }
 
-  private async fetchCsrfToken(): Promise<string> {
-    if (this.csrfToken) return this.csrfToken;
-    if (this.isFetchingCsrf) {
-      return new Promise((resolve) => {
-        this.csrfSubscribers.push(resolve);
-      });
-    }
-
-    this.isFetchingCsrf = true;
-    try {
-      const response = await axios.get<ApiResponse<{ token: string }>>(`${API_BASE_URL}/auth/csrf-token`, { withCredentials: true });
-      this.csrfToken = response.data.data!.token;
-      this.csrfSubscribers.forEach((callback) => callback(this.csrfToken!));
-      this.csrfSubscribers = [];
-      return this.csrfToken;
-    } catch (error) {
-      console.error('获取 CSRF Token 失败:', error);
-      throw error;
-    } finally {
-      this.isFetchingCsrf = false;
-    }
-  }
-
   private setupInterceptors(): void {
     // 请求拦截器
     this.axiosInstance.interceptors.request.use(
@@ -70,14 +45,7 @@ class ApiClient {
 
         // 非 GET/HEAD/OPTIONS 请求需要注入 CSRF Token
         if (config.method && !['get', 'head', 'options'].includes(config.method.toLowerCase())) {
-          try {
-            const csrfToken = await this.fetchCsrfToken();
-            if (config.headers) {
-              config.headers['x-csrf-token'] = csrfToken;
-            }
-          } catch (e) {
-            console.warn('跳过 CSRF Token 注入 (请求可能失败):', e);
-          }
+          config.headers['x-csrf-token'] = await getCsrfToken(API_BASE_URL);
         }
         return config;
       },
@@ -88,6 +56,9 @@ class ApiClient {
     this.axiosInstance.interceptors.response.use(
       (response: AxiosResponse<ApiResponse>) => response,
       (error: AxiosError<ApiResponse>) => {
+        if (error.response?.status === 403 && extractApiError(error.response.data).code === 'CSRF_ERROR') {
+          clearCsrfToken(API_BASE_URL);
+        }
         if (error.response?.status === 401) {
           localStorage.removeItem('token');
           window.location.href = '/login';
